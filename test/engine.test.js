@@ -100,3 +100,29 @@ test('AT-13: внутренняя ширина не может стать отр
   assert.equal(r.valid, false);
   assert.equal(r.parts.length, 0);
 });
+
+
+test('AT-14: ручные переопределения кромки накладываются на рассчитанные значения', () => {
+  const p = project();
+  p.parameters.shelf = true;
+  p.edgeOverrides = {
+    'side-left': { front: true, left: true },
+    shelf: { front: false, back: true }
+  };
+  const r = calculate(p);
+  const side = r.parts.find(item => item.id === 'side-left');
+  const shelf = r.parts.find(item => item.id === 'shelf');
+  assert.deepEqual(side.calculatedEdge, []);
+  assert.deepEqual(side.edge, ['left', 'front']);
+  assert.deepEqual(side.edgeOverrides, { front: true, left: true });
+  assert.deepEqual(shelf.calculatedEdge, ['front']);
+  assert.deepEqual(shelf.edge, ['back']);
+});
+
+test('AT-15: неизвестные стороны кромки игнорируются', () => {
+  const p = project();
+  p.edgeOverrides = { top: { diagonal: true } };
+  const r = calculate(p);
+  assert.equal(r.valid, true);
+  assert.deepEqual(r.parts.find(item => item.id === 'top').edge, []);
+});
