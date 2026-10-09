@@ -1,117 +1,70 @@
 import * as THREE from 'three';
-import { DEFAULT_PROJECT, calculate, exportCsv } from '../src/engine.js';
+import { DEFAULT_PROJECT, PRODUCT_TEMPLATES, getTemplate, calculate, exportCsv } from '../src/engine.js';
 import { canCalculate } from '../src/license.js';
 
 let project = structuredClone(DEFAULT_PROJECT);
 let result = calculate(project);
-
 const $ = (selector) => document.querySelector(selector);
 const inputs = [...document.querySelectorAll('[data-param]')];
 
 function renderInputs() {
   inputs.forEach(input => {
     const key = input.dataset.param;
-    input.type === 'checkbox' ? input.checked = Boolean(project.parameters[key]) : input.value = project.parameters[key];
+    if (key === 'template') input.value = project.template;
+    else input.type === 'checkbox' ? input.checked = Boolean(project.parameters[key]) : input.value = project.parameters[key];
   });
 }
-
+function syncTemplateRule() {
+  const template = getTemplate(project.template);
+  if (template.status === 'ready') project.parameters.floorGap = template.rules.floorGap;
+  $('[data-param="floorGap"]').value = project.parameters.floorGap ?? '';
+}
 function renderResult() {
   const status = $('#status');
-  status.textContent = result.valid ? '✓ Расчёт корректен' : '✕ Требуется исправление';
-  status.classList.toggle('error', !result.valid);
-  $('#modelStatus').textContent = result.valid ? 'Модель актуальна' : 'Модель не подтверждена';
-  $('#summary').innerHTML = result.valid ? `<div><span>Внешний габарит</span><b>${result.bounds.width} × ${result.bounds.height} × ${result.bounds.depth} мм</b></div><div><span>Деталей</span><b>${result.parts.length}</b></div>` : '';
+  status.textContent = result.stub ? `ℹ ${result.templateName}: шаблон в разработке` : (result.valid ? '✓ Расчёт корректен' : '✕ Требуется исправление');
+  status.classList.toggle('error', !result.valid && !result.stub);
+  $('#modelStatus').textContent = result.stub ? 'Шаблон не реализован' : (result.valid ? 'Модель актуальна' : 'Модель не подтверждена');
+  $('#summary').innerHTML = result.bounds ? `<div><span>Изделие</span><b>${result.templateName}</b></div><div><span>Внешний габарит</span><b>${result.bounds.width} × ${result.bounds.height} × ${result.bounds.depth} мм</b></div><div><span>Деталей</span><b>${result.parts.length}</b></div>` : '';
   $('#warnings').innerHTML = result.warnings.length ? result.warnings.map(w => `<div class="${w.level}">${w.message}</div>`).join('') : '<span style="color:#7a8188;font-size:11px">Нет предупреждений.</span>';
   $('#trace').innerHTML = result.trace.map(t => `<div class="trace-item"><b>${t.target}</b><code>${t.formula}</code><span>${t.explanation}</span></div>`).join('');
   $('#parts').innerHTML = result.parts.map(p => `<tr><td>${p.name}</td><td>${p.quantity}</td><td>${p.length}</td><td>${p.width}</td><td>${p.thickness}</td><td>${p.material}</td><td>${p.trace.join(', ')}</td></tr>`).join('');
   $('#ruleVersion').textContent = `Правила ${result.rulesVersion} · схема ${result.schemaVersion}`;
   $('#projectVersion').textContent = `rules ${result.rulesVersion}`;
 }
-
 function recalculate() {
+  syncTemplateRule();
   result = canCalculate() ? calculate(project) : { valid: false, warnings: [{ level: 'error', message: 'Расчёт заблокирован лицензией.' }], parts: [], trace: [] };
-  renderResult();
-  renderModel(result);
+  renderResult(); renderModel(result);
 }
-
 function readInputs() {
   inputs.forEach(input => {
     const key = input.dataset.param;
+    if (key === 'template' || key === 'floorGap') return;
     project.parameters[key] = input.type === 'checkbox' ? input.checked : Number(input.value);
   });
   recalculate();
 }
-
 for (const input of inputs) input.addEventListener('input', readInputs);
+$('[data-param="template"]').addEventListener('change', e => { project.template = e.target.value; project.name = `Новая ${getTemplate(project.template).name.toLowerCase()}`; recalculate(); });
 $('#recalculate').addEventListener('click', readInputs);
-
 $('#newProject').addEventListener('click', () => { project = structuredClone(DEFAULT_PROJECT); project.id = crypto.randomUUID(); renderInputs(); recalculate(); });
-$('#saveProject').addEventListener('click', () => {
-  const blob = new Blob([JSON.stringify(project, null, 2)], { type: 'application/json' });
-  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `${project.name.replace(/[^\p{L}\p{N}_-]+/gu, '_')}.json` });
-  a.click(); URL.revokeObjectURL(a.href);
-});
+$('#saveProject').addEventListener('click', () => { const blob = new Blob([JSON.stringify(project, null, 2)], { type: 'application/json' }); const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `${project.name.replace(/[^\p{L}\p{N}_-]+/gu, '_')}.json` }); a.click(); URL.revokeObjectURL(a.href); });
 $('#loadProject').addEventListener('click', () => $('#fileInput').click());
-$('#fileInput').addEventListener('change', async e => {
-  const file = e.target.files[0]; if (!file) return;
-  try {
-    const loaded = JSON.parse(await file.text());
-    if (!loaded.parameters || loaded.template !== 'cabinet-base') throw new Error('Неподдерживаемый формат проекта');
-    project = { ...DEFAULT_PROJECT, ...loaded, parameters: { ...DEFAULT_PROJECT.parameters, ...loaded.parameters } };
-    renderInputs(); recalculate();
-  } catch (error) { alert(`Не удалось открыть проект: ${error.message}`); }
-  e.target.value = '';
-});
-$('#exportCsv').addEventListener('click', () => {
-  if (!result.valid) return alert('Экспорт заблокирован: сначала исправьте ошибки расчёта.');
-  const blob = new Blob(['\ufeff' + exportCsv(result)], { type: 'text/csv;charset=utf-8' });
-  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: 'specification.csv' });
-  a.click(); URL.revokeObjectURL(a.href);
-});
+$('#fileInput').addEventListener('change', async e => { const file = e.target.files[0]; if (!file) return; try { const loaded = JSON.parse(await file.text()); if (!loaded.parameters || !PRODUCT_TEMPLATES[loaded.template]) throw new Error('Неподдерживаемый формат проекта'); project = { ...DEFAULT_PROJECT, ...loaded, parameters: { ...DEFAULT_PROJECT.parameters, ...loaded.parameters } }; renderInputs(); recalculate(); } catch (error) { alert(`Не удалось открыть проект: ${error.message}`); } e.target.value = ''; });
+$('#exportCsv').addEventListener('click', () => { if (!result.valid) return alert('Экспорт заблокирован: сначала исправьте ошибки расчёта.'); const blob = new Blob(['\ufeff' + exportCsv(result)], { type: 'text/csv;charset=utf-8' }); const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: 'specification.csv' }); a.click(); URL.revokeObjectURL(a.href); });
 
 const canvas = $('#canvas');
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(0xfafbfc);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0xfafbfc);
 const camera = new THREE.PerspectiveCamera(35, 1, 1, 10000);
-const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-canvas.appendChild(renderer.domElement);
+const renderer = new THREE.WebGLRenderer({ antialias: true }); renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); canvas.appendChild(renderer.domElement);
 scene.add(new THREE.HemisphereLight(0xffffff, 0x7d8791, 2));
 const group = new THREE.Group(); scene.add(group);
 const material = new THREE.MeshStandardMaterial({ color: 0xd7dadd, roughness: .8 });
 const edge = new THREE.LineBasicMaterial({ color: 0x6e757d });
-
-function box(x, y, z, px, py, pz) {
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(x, y, z), material);
-  mesh.position.set(px, py, pz); group.add(mesh);
-  const lines = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), edge);
-  lines.position.copy(mesh.position); group.add(lines);
-}
-function renderModel(r) {
-  group.clear();
-  if (!r.valid) return;
-  const p = project.parameters;
-  const s = Math.max(p.width, p.height, p.depth);
-  const x = p.width / 2, y = p.height / 2, z = p.depth / 2, t = p.thickness;
-  box(t, p.height - p.floorGap, p.depth, -x + t / 2, y + p.floorGap / 2, 0);
-  box(t, p.height - p.floorGap, p.depth, x - t / 2, y + p.floorGap / 2, 0);
-  box(p.width - 2*t, t, p.depth, 0, p.height - t/2, 0);
-  box(p.width - 2*t, t, p.depth, 0, p.floorGap + t/2, 0);
-  if (p.shelf) box(p.width - 2*t, t, p.depth, 0, (p.height + p.floorGap)/2, 0);
-  camera.position.set(s * 1.55, s * 1.1, s * 1.65); camera.lookAt(0, p.height/2, 0);
-  resize();
-}
+function box(x, y, z, px, py, pz) { const mesh = new THREE.Mesh(new THREE.BoxGeometry(x, y, z), material); mesh.position.set(px, py, pz); group.add(mesh); const lines = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), edge); lines.position.copy(mesh.position); group.add(lines); }
+function renderModel(r) { group.clear(); if (!r.valid || r.stub) return; const p = project.parameters; const s = Math.max(p.width, p.height, p.depth); const x = p.width / 2, y = p.height / 2, t = p.thickness; box(t, p.height - p.floorGap, p.depth, -x + t / 2, y + p.floorGap / 2, 0); box(t, p.height - p.floorGap, p.depth, x - t / 2, y + p.floorGap / 2, 0); box(p.width - 2*t, t, p.depth, 0, p.height - t/2, 0); box(p.width - 2*t, t, p.depth, 0, p.floorGap + t/2, 0); if (p.shelf) box(p.width - 2*t, t, p.depth, 0, (p.height + p.floorGap)/2, 0); camera.position.set(s * 1.55, s * 1.1, s * 1.65); camera.lookAt(0, p.height/2, 0); resize(); }
 function resize() { const w = canvas.clientWidth, h = canvas.clientHeight; renderer.setSize(w, h, false); camera.aspect = w/h; camera.updateProjectionMatrix(); }
 window.addEventListener('resize', resize);
-
-for (const button of document.querySelectorAll('[data-view]')) button.addEventListener('click', () => {
-  const p = project.parameters, s = Math.max(p.width, p.height, p.depth);
-  if (button.dataset.view === 'front') camera.position.set(0, p.height/2, s*2.1);
-  if (button.dataset.view === 'side') camera.position.set(s*2.1, p.height/2, 0);
-  if (button.dataset.view === 'top') camera.position.set(0, s*2.1, 0.001);
-  if (button.dataset.view === 'iso') camera.position.set(s*1.55, s*1.1, s*1.65);
-  camera.lookAt(0, p.height/2, 0); resize();
-});
-
+for (const button of document.querySelectorAll('[data-view]')) button.addEventListener('click', () => { const p = project.parameters, s = Math.max(p.width, p.height, p.depth); if (button.dataset.view === 'front') camera.position.set(0, p.height/2, s*2.1); if (button.dataset.view === 'side') camera.position.set(s*2.1, p.height/2, 0); if (button.dataset.view === 'top') camera.position.set(0, s*2.1, 0.001); if (button.dataset.view === 'iso') camera.position.set(s*1.55, s*1.1, s*1.65); camera.lookAt(0, p.height/2, 0); resize(); });
 function animate() { requestAnimationFrame(animate); renderer.render(scene, camera); }
-renderInputs(); renderResult(); renderModel(result); animate();
+renderInputs(); syncTemplateRule(); renderResult(); renderModel(result); animate();
