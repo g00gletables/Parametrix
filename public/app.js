@@ -1,4 +1,3 @@
-import * as THREE from '/vendor/three.module.js';
 import { DEFAULT_PROJECT, PRODUCT_TEMPLATES, getTemplate, calculate, exportCsv } from '/src/engine.js';
 import { canCalculate } from '/src/license.js';
 
@@ -6,6 +5,7 @@ let project = structuredClone(DEFAULT_PROJECT);
 let result = calculate(project);
 const $ = (selector) => document.querySelector(selector);
 const inputs = [...document.querySelectorAll('[data-param]')];
+let THREE = null;
 let scene = null;
 let camera = null;
 let renderer = null;
@@ -69,7 +69,7 @@ function resize() {
 function box(x, y, z, px, py, pz) {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(x, y, z), new THREE.MeshStandardMaterial({ color: 0xd7dadd, roughness: .8 }));
   mesh.position.set(px, py, pz); group.add(mesh);
-  const lines = new THREE.LineSegments(mesh.geometry ? new THREE.EdgesGeometry(mesh.geometry) : null, new THREE.LineBasicMaterial({ color: 0x6e757d }));
+  const lines = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), new THREE.LineBasicMaterial({ color: 0x6e757d }));
   lines.position.copy(mesh.position); group.add(lines);
 }
 function renderModel(r) {
@@ -89,31 +89,37 @@ function renderModel(r) {
   resize();
 }
 function init3D() {
-  try {
-    scene = new THREE.Scene();
-    scene.background = new THREE.Color(0xfafbfc);
-    camera = new THREE.PerspectiveCamera(35, 1, 1, 10000);
-    renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-    canvas.appendChild(renderer.domElement);
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x7d8791, 2));
-    group = new THREE.Group();
-    scene.add(group);
-    window.addEventListener('resize', resize);
-    for (const button of document.querySelectorAll('[data-view]')) button.addEventListener('click', () => {
-      const p = project.parameters, s = Math.max(p.width, p.height, p.depth);
-      if (button.dataset.view === 'front') camera.position.set(0, p.height/2, s*2.1);
-      if (button.dataset.view === 'side') camera.position.set(s*2.1, p.height/2, 0);
-      if (button.dataset.view === 'top') camera.position.set(0, s*2.1, 0.001);
-      if (button.dataset.view === 'iso') camera.position.set(s*1.55, s*1.1, s*1.65);
-      camera.lookAt(0, p.height/2, 0); resize();
-    });
-    renderModel(result);
-    animate();
-  } catch (error) {
+  import('/vendor/three.module.js').then(module => {
+    try {
+      THREE = module;
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(0xfafbfc);
+      camera = new THREE.PerspectiveCamera(35, 1, 1, 10000);
+      renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+      canvas.appendChild(renderer.domElement);
+      scene.add(new THREE.HemisphereLight(0xffffff, 0x7d8791, 2));
+      group = new THREE.Group();
+      scene.add(group);
+      window.addEventListener('resize', resize);
+      for (const button of document.querySelectorAll('[data-view]')) button.addEventListener('click', () => {
+        const p = project.parameters, s = Math.max(p.width, p.height, p.depth);
+        if (button.dataset.view === 'front') camera.position.set(0, p.height/2, s*2.1);
+        if (button.dataset.view === 'side') camera.position.set(s*2.1, p.height/2, 0);
+        if (button.dataset.view === 'top') camera.position.set(0, s*2.1, 0.001);
+        if (button.dataset.view === 'iso') camera.position.set(s*1.55, s*1.1, s*1.65);
+        camera.lookAt(0, p.height/2, 0); resize();
+      });
+      renderModel(result);
+      animate();
+    } catch (error) {
+      $('#modelStatus').textContent = '3D недоступна, расчёт работает';
+      console.error('Parametrix 3D initialization failed:', error);
+    }
+  }).catch(error => {
     $('#modelStatus').textContent = '3D недоступна, расчёт работает';
-    console.error('Parametrix 3D initialization failed:', error);
-  }
+    console.error('Parametrix 3D module failed to load:', error);
+  });
 }
 function animate() {
   if (!renderer || !scene || !camera) return;
