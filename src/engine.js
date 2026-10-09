@@ -162,6 +162,10 @@ export function calculate(project) {
       parts.push(part('shelf','Полка съёмная',1,shelfLength,shelfWidth,p.thickness,['R-003','R-008'],{edge:['left','right','front','back'],shelfRemovable:true,shelfGap:gap}));
     } else {
       const shelfWidth = p.depth - p.edgeThickness;
+      if (shelfWidth <= 0) {
+        validation.errors.push({level:'error',code:'SHELF_DOES_NOT_FIT',parameter:'shelf',message:'Стационарная полка не помещается при заданной глубине и толщине кромки.'});
+        return {valid:false,schemaVersion:SCHEMA_VERSION,rulesVersion:RULES_VERSION,template:template.id,templateName:template.name,parts:[],warnings:[...validation.errors,...validation.warnings],trace};
+      }
       trace.push({id:'R-004',target:'fixedShelf',formula:'D − E',inputs:{D:p.depth,E:p.edgeThickness},result:`${innerWidth} × ${shelfWidth}`,explanation:'Стационарная полка сопрягается с корпусом с трёх сторон; кромка нужна только на открытом переднем торце.'});
       parts.push(part('shelf','Полка',1,innerWidth,shelfWidth,p.thickness,['R-003','R-004'],{edge:['front'],shelfRemovable:false}));
     }
