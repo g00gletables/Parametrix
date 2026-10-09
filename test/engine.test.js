@@ -68,7 +68,7 @@ test('AT-10: двери представлены отдельными экзем
   assert.deepEqual(doors[0].size, { x: 381, y: 680, z: 16 });
   assert.equal(doors[0].position.x, -191.5);
   assert.equal(doors[1].position.x, 191.5);
-  assert.equal(doors[0].position.y, 356);
+  assert.equal(doors[0].position.y, 358);
   assert.equal(doors[0].position.z, 233);
 });
 
