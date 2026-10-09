@@ -408,3 +408,90 @@ test('EB-05: кромка не может съесть деталь целико
   // При одной двери тот же габарит остаётся рабочим.
   assert.equal(calculate(project({ width: 44, thickness: 16, doors: 1 })).valid, true);
 });
+
+const withOverrides = (overrides, edgeOverrides) => ({ ...project(overrides), edgeOverrides });
+
+test('OV-01: ручная кромка добавляется поверх расчётной и меняет раскрой', () => {
+  const base = partById(calculate(project()), 'top');
+  assert.deepEqual(base.edge, ['front', 'back']);
+  assert.equal(base.length, 768);
+  const r = calculate(withOverrides({}, { top: { left: true, right: true } }));
+  const top = partById(r, 'top');
+  assert.deepEqual(top.edge, ['left', 'right', 'front', 'back']);
+  assert.equal(top.length, 764, 'две добавленные стороны уменьшают длину на 2·2 мм');
+  assert.equal(top.width, 446);
+});
+
+test('OV-02: снятая вручную кромка возвращает размер', () => {
+  const r = calculate(withOverrides({}, { top: { front: false, back: false } }));
+  const top = partById(r, 'top');
+  assert.deepEqual(top.edge, []);
+  assert.equal(top.width, 450);
+  assert.equal(partById(r, 'side-left').length, 680, 'другие детали не затрагиваются');
+});
+
+test('OV-03: расчётное значение сохраняется и помечается как переопределённое', () => {
+  const r = calculate(withOverrides({}, { top: { left: true, front: false } }));
+  const top = partById(r, 'top');
+  assert.deepEqual(top.calculatedEdge, ['front', 'back'], 'правило R-007 не затирается');
+  const bySide = Object.fromEntries(top.edges.map(e => [e.side, e]));
+  assert.equal(bySide.left.overridden, true);
+  assert.equal(bySide.left.calculated, false);
+  assert.equal(bySide.left.banded, true);
+  assert.equal(bySide.front.overridden, true);
+  assert.equal(bySide.front.banded, false);
+  assert.equal(bySide.right.overridden, false);
+  assert.match(bySide.left.reason, /Вручную/);
+});
+
+test('OV-04: повторный пересчёт не стирает выбор оператора', () => {
+  const edgeOverrides = { 'side-left': { bottom: false } };
+  const first = calculate(withOverrides({ width: 900 }, edgeOverrides));
+  const second = calculate(withOverrides({ width: 900 }, edgeOverrides));
+  assert.deepEqual(
+    partById(first, 'side-left').edge,
+    partById(second, 'side-left').edge
+  );
+  assert.deepEqual(partById(second, 'side-left').edge, ['top', 'front', 'back']);
+  assert.deepEqual(partById(second, 'side-left').calculatedEdge, ['top', 'bottom', 'front', 'back']);
+});
+
+test('OV-05: совпавшее с расчётом значение не считается правкой', () => {
+  const r = calculate(withOverrides({}, { top: { front: true, back: true } }));
+  const top = partById(r, 'top');
+  assert.deepEqual(top.edge, ['front', 'back']);
+  assert.ok(top.edges.every(e => !e.overridden));
+  assert.equal(r.trace.find(t => t.id === 'R-011').result, 'нет правок');
+});
+
+test('OV-06: неизвестные детали и стороны игнорируются', () => {
+  const r = calculate(withOverrides({}, { 'нет-такой': { left: true }, top: { 'нет-такой': true, nonsense: 'да' } }));
+  assert.equal(r.valid, true);
+  assert.deepEqual(partById(r, 'top').edge, ['front', 'back']);
+});
+
+test('OV-07: пустые и отсутствующие переопределения ничего не меняют', () => {
+  const plain = calculate(project());
+  for (const edgeOverrides of [undefined, {}, { top: {} }]) {
+    assert.deepEqual(calculate(withOverrides({}, edgeOverrides)).parts, plain.parts);
+  }
+});
+
+test('OV-08: ручная кромка не может съесть деталь', () => {
+  // Внутренняя ширина 4 мм: без кромки по бокам верх проходит, с ручной кромкой места не остаётся.
+  const fits = calculate(withOverrides({ width: 36, thickness: 16 }, {}));
+  assert.equal(fits.valid, true);
+  assert.equal(partById(fits, 'top').length, 4);
+  const r = calculate(withOverrides({ width: 36, thickness: 16 }, { top: { left: true, right: true } }));
+  assert.equal(r.valid, false);
+  assert.ok(r.warnings.some(w => w.code === 'PART_DOES_NOT_FIT'), r.warnings.map(w => w.code).join(','));
+  assert.equal(r.parts.length, 0);
+});
+
+test('OV-09: в трассировке видно, что именно изменено вручную', () => {
+  const r = calculate(withOverrides({}, { top: { left: true } }));
+  const entry = r.trace.find(t => t.id === 'R-011');
+  assert.equal(entry.result, '1 правок');
+  assert.match(entry.explanation, /Верх: left/);
+  assert.match(entry.explanation, /R-007/);
+});

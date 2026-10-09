@@ -19,7 +19,8 @@ export const DEFAULT_PROJECT = {
     floorGap: PRODUCT_TEMPLATES['cabinet-base'].rules.floorGap,
     doors: 0, shelf: false, shelfRemovable: false,
     edgeThickness: PRODUCT_TEMPLATES['cabinet-base'].rules.edgeThickness
-  }
+  },
+  edgeOverrides: {}
 };
 
 export function getTemplate(templateId) { return PRODUCT_TEMPLATES[templateId] || PRODUCT_TEMPLATES['cabinet-base']; }
@@ -170,15 +171,29 @@ function computeBanding(instances, edgeThickness) {
   return result;
 }
 
-// R-010: размер в раскрой уменьшается на толщину кромки по каждому открытому торцу.
-function derivePartSpecs(instances, banding, edgeThickness) {
+// R-011: ручное переопределение накладывается на рассчитанное значение и не затирает его.
+function applyOverrides(records, partOverride) {
+  for (const r of records) {
+    r.calculated = !r.closed;
+    const manual = partOverride?.[r.side];
+    r.overridden = typeof manual === 'boolean' && manual !== r.calculated;
+    r.banded = typeof manual === 'boolean' ? manual : r.calculated;
+    if (r.overridden) {
+      r.reason = `${r.reason} Вручную ${r.banded ? 'назначена' : 'снята'} оператором.`;
+    }
+  }
+  return records;
+}
+
+// R-010: размер в раскрой уменьшается на толщину кромки по каждому кромлющемуся торцу.
+function derivePartSpecs(instances, banding, edgeThickness, overrides = {}) {
   const specs = new Map();
   for (const inst of instances) {
     if (specs.has(inst.partId)) continue;
-    const records = banding.get(inst.id);
+    const records = applyOverrides(banding.get(inst.id), overrides[inst.partId]);
     const { lengthAxis, widthAxis } = inPlaneAxes(inst.thicknessAxis);
     const shrink = { x: 0, y: 0, z: 0 };
-    for (const r of records) if (!r.closed) shrink[r.axis] += edgeThickness;
+    for (const r of records) if (r.banded) shrink[r.axis] += edgeThickness;
     const cut = {
       x: inst.max.x - inst.min.x - shrink.x,
       y: inst.max.y - inst.min.y - shrink.y,
@@ -187,7 +202,8 @@ function derivePartSpecs(instances, banding, edgeThickness) {
     const ordered = [...records].sort((a, b) => EDGE_ORDER.indexOf(a.side) - EDGE_ORDER.indexOf(b.side));
     specs.set(inst.partId, {
       length: cut[lengthAxis], width: cut[widthAxis], thickness: cut[inst.thicknessAxis],
-      edge: ordered.filter(r => !r.closed).map(r => r.side),
+      edge: ordered.filter(r => r.banded).map(r => r.side),
+      calculatedEdge: ordered.filter(r => r.calculated).map(r => r.side),
       edges: ordered, lengthAxis, widthAxis, thicknessAxis: inst.thicknessAxis
     });
   }
@@ -230,7 +246,7 @@ export function calculate(project) {
   }
 
   const banding = computeBanding(instances, p.edgeThickness);
-  const specs = derivePartSpecs(instances, banding, p.edgeThickness);
+  const specs = derivePartSpecs(instances, banding, p.edgeThickness, project.edgeOverrides);
 
   if (p.shelf) {
     if (p.shelfRemovable) {
@@ -266,10 +282,12 @@ export function calculate(project) {
     }
     const meta = partMeta[partId];
     const quantity = instances.filter(i => i.partId === partId).length;
-    parts.push(part(partId, meta.name, quantity, spec.length, spec.width, spec.thickness, meta.trace, { ...meta.extra, edge: spec.edge, edges: spec.edges, lengthAxis: spec.lengthAxis, widthAxis: spec.widthAxis, thicknessAxis: spec.thicknessAxis }));
+    parts.push(part(partId, meta.name, quantity, spec.length, spec.width, spec.thickness, meta.trace, { ...meta.extra, edge: spec.edge, calculatedEdge: spec.calculatedEdge, edges: spec.edges, lengthAxis: spec.lengthAxis, widthAxis: spec.widthAxis, thicknessAxis: spec.thicknessAxis }));
   }
 
   trace.push({id:'R-007',target:'edgeRules',formula:'торец закрыт плоскостью другой детали → кромка не нужна',inputs:{E:p.edgeThickness},result:`${parts.reduce((n, x) => n + x.edge.length, 0)} сторон`,explanation:'Кромка назначается автоматически по взаимному расположению деталей в сборке: если торец полностью закрыт плоскостью другой детали, кромка не нужна; если торец открыт хотя бы частично, на него назначается кромка. Обоснование по каждой стороне сохранено в детали.'});
+  const overridden = parts.flatMap(x => x.edges.filter(e => e.overridden).map(e => `${x.name}: ${e.side}`));
+  trace.push({id:'R-011',target:'edgeOverrides',formula:'ручное значение поверх расчётного',inputs:{},result:overridden.length ? `${overridden.length} правок` : 'нет правок',explanation:overridden.length ? `Оператор вручную изменил кромку: ${overridden.join(', ')}. Расчётное значение по правилу R-007 сохранено и показывается как исходное.` : 'Ручных переопределений кромки нет, действуют значения правила R-007.'});
   trace.push({id:'R-010',target:'cutSize',formula:'габарит детали − E по каждому открытому торцу',inputs:{E:p.edgeThickness},result:'в раскрой',explanation:`Размер в раскрой уменьшается на толщину кромки ${p.edgeThickness} мм по каждому открытому торцу. После кромления деталь занимает ровно тот объём, который отведён ей в сборке, поэтому внешний габарит изделия сохраняется.`});
 
   trace.push({id:'R-009',target:'assembly',formula:'единая система координат, мм',inputs:{W:p.width,H:p.height,D:p.depth,T:p.thickness,C:p.floorGap},result:`${instances.length} экз.`,explanation:`Положение каждой детали задано в общей системе координат: X — ширина, Y — высота, Z — глубина, начало — центр основания на уровне пола. Координаты указывают центр детали. Экземпляров: ${instances.length}.`});

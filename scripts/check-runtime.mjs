@@ -46,6 +46,25 @@ for (const name of ['WebGLRenderer', 'BoxGeometry', 'EdgesGeometry', 'Perspectiv
   if (!new RegExp(`\\b${name}\\b`).test(three)) problems.push(`в three.module.js нет ${name}`);
 }
 
+// Содержимое, а не только код ответа: пустой index.html отдаётся с 200.
+const page = await (await fetch(new URL('/', BASE))).text();
+for (const needle of [
+  'data-param="template"', 'data-param="width"', 'data-param="height"', 'data-param="depth"',
+  'data-param="thickness"', 'data-param="doors"', 'data-param="shelf"', 'data-param="shelfRemovable"',
+  'data-param="edgeThickness"', 'id="parts"', 'id="showEdge"', 'id="status"', 'id="trace"',
+  'data-view="iso"', 'data-view="front"', 'data-view="side"', 'data-view="top"',
+  'src="/app.js"', '/vendor/three.module.js'
+]) {
+  if (!page.includes(needle)) problems.push(`в index.html нет ${needle}`);
+}
+const columns = (page.match(/<th>/g) || []).length;
+if (columns !== 7) problems.push(`в спецификации ${columns} колонок, ожидалось 7`);
+
+const appSource = await (await fetch(new URL('/app.js', BASE))).text();
+for (const needle of ["from '/src/engine.js'", "from '/src/license.js'", "from '/src/viewer.js'", 'data-edge-side']) {
+  if (!appSource.includes(needle)) problems.push(`в app.js нет ${needle}`);
+}
+
 const traversal = ['/%2e%2e/index.js', '/src/%2e%2e/index.js', '/vendor/%2e%2e/%2e%2e/package.json'];
 for (const route of traversal) {
   const res = await fetch(new URL(route, BASE));

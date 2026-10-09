@@ -5,6 +5,7 @@ import { VIEW_PRESETS, buildScene, cameraPosition } from '/src/viewer.js';
 let project = structuredClone(DEFAULT_PROJECT);
 let result = calculate(project);
 const $ = selector => document.querySelector(selector);
+const EDGE_LABELS = { left: 'Лево', right: 'Право', top: 'Верх', bottom: 'Низ', front: 'Перед', back: 'Зад' };
 const inputs = [...document.querySelectorAll('[data-param]')];
 let selectedPartId = null;
 let THREE = null, scene = null, camera = null, renderer = null, group = null;
@@ -28,16 +29,16 @@ function renderResult() {
   const status = $('#status');
   status.textContent = result.stub ? `ℹ ${result.templateName}: шаблон в разработке` : (result.valid ? '✓ Расчёт корректен' : '✕ Требуется исправление');
   status.classList.toggle('error', !result.valid && !result.stub);
-  $('#modelStatus').textContent = result.stub ? 'Шаблон не реализован' : (result.valid ? 'Модель актуальна' : 'Модель не подтверждена');
+  $('#modelStatus').textContent = model3dFailed ? '3D недоступна — ниже показана схема деталей' : (result.stub ? 'Шаблон не реализован' : (result.valid ? 'Модель актуальна' : 'Модель не подтверждена'));
   $('#summary').innerHTML = result.bounds ? `<div><span>Изделие</span><b>${result.templateName}</b></div><div><span>Внешний габарит</span><b>${result.bounds.width} × ${result.bounds.height} × ${result.bounds.depth} мм</b></div>` + (result.rules ? `<div><span>Нижний зазор</span><b>${result.rules.floorGap} мм · правило ${result.rules.floorGapRule}</b></div><div><span>Высота корпуса</span><b>${result.bodyHeight} мм</b></div>` : '') + `<div><span>Деталей</span><b>${result.parts.length}</b></div>` : '';
   $('#warnings').innerHTML = result.warnings.length ? result.warnings.map(w => `<div class="${w.level}">${w.message}</div>`).join('') : '<span style="color:#7a8188;font-size:11px">Нет предупреждений.</span>';
   $('#trace').innerHTML = result.trace.map(t => `<div class="trace-item"><b>${t.target}</b><code>${t.formula}</code><span>${t.explanation}</span></div>`).join('');
   $('#parts').innerHTML = result.parts.map(p => {
-    const reasons = (p.edges || []).map(e => `${e.side}: ${e.reason}`).join('\n');
-    const edgeCell = p.edge.length
-      ? `<span class="edge-on" title="${reasons.replaceAll('"', '&quot;')}">${p.edge.join(', ')}</span>`
-      : `<span class="edge-off" title="${reasons.replaceAll('"', '&quot;')}">нет</span>`;
-    return `<tr><td>${p.name}</td><td>${p.quantity}</td><td>${p.length}</td><td>${p.width}</td><td>${p.thickness}</td><td>${p.material}</td><td>${edgeCell}</td><td>${p.trace.join(', ')}</td></tr>`;
+    const manual = (p.edges || []).some(e => e.overridden);
+    const boxes = (p.edges || []).map(e => `<label class="edge-check${e.overridden ? ' manual' : ''}" title="${e.reason.replaceAll('"', '&quot;')}"><input type="checkbox" data-edge-part="${p.id}" data-edge-side="${e.side}"${e.banded ? ' checked' : ''}>${EDGE_LABELS[e.side] || e.side}</label>`).join('');
+    const reset = manual ? `<button type="button" class="edge-reset" data-edge-reset="${p.id}" title="Вернуть значения, рассчитанные по правилу R-007">↺ расчёт</button>` : '';
+    const dims = manual ? `<span class="dims-changed" title="Размер изменён ручным переопределением кромки">${p.length} × ${p.width}</span>` : `${p.length} × ${p.width}`;
+    return `<tr${manual ? ' class="has-override"' : ''}><td>${p.name}</td><td>${p.quantity}</td><td>${dims}</td><td>${p.thickness}</td><td>${p.material}</td><td><div class="edge-box">${boxes}${reset}</div></td><td>${p.trace.join(', ')}</td></tr>`;
   }).join('');
   $('#ruleVersion').textContent = `Правила ${result.rulesVersion} · схема ${result.schemaVersion}`;
   $('#projectVersion').textContent = `rules ${result.rulesVersion}`;
@@ -62,11 +63,24 @@ function readInputs() {
 }
 for (const input of inputs) input.addEventListener(input.tagName === 'SELECT' ? 'change' : 'input', readInputs);
 $('[data-param="template"]').addEventListener('change', e => { project.template = e.target.value; project.name = `Новая ${getTemplate(project.template).name.toLowerCase()}`; recalculate(); });
+$('#parts').addEventListener('change', e => {
+  const input = e.target.closest('input[data-edge-side]');
+  if (!input) return;
+  project.edgeOverrides ??= {};
+  (project.edgeOverrides[input.dataset.edgePart] ??= {})[input.dataset.edgeSide] = input.checked;
+  recalculate();
+});
+$('#parts').addEventListener('click', e => {
+  const button = e.target.closest('[data-edge-reset]');
+  if (!button) return;
+  delete project.edgeOverrides?.[button.dataset.edgeReset];
+  recalculate();
+});
 $('#recalculate').addEventListener('click', readInputs);
-$('#newProject').addEventListener('click', () => { project = structuredClone(DEFAULT_PROJECT); project.id = crypto.randomUUID(); selectedPartId = null; renderInputs(); recalculate(); });
+$('#newProject').addEventListener('click', () => { project = structuredClone(DEFAULT_PROJECT); project.id = crypto.randomUUID(); project.edgeOverrides = {}; selectedPartId = null; renderInputs(); recalculate(); });
 $('#saveProject').addEventListener('click', () => { const blob = new Blob([JSON.stringify(project,null,2)], {type:'application/json'}); const a = Object.assign(document.createElement('a'), {href:URL.createObjectURL(blob),download:`${project.name.replace(/[^\p{L}\p{N}_-]+/gu,'_')}.json`}); a.click(); URL.revokeObjectURL(a.href); });
 $('#loadProject').addEventListener('click', () => $('#fileInput').click());
-$('#fileInput').addEventListener('change', async e => { const file=e.target.files[0]; if(!file)return; try { const loaded=JSON.parse(await file.text()); if(!loaded.parameters || !PRODUCT_TEMPLATES[loaded.template]) throw new Error('Неподдерживаемый формат проекта'); project={...DEFAULT_PROJECT,...loaded,parameters:{...DEFAULT_PROJECT.parameters,...loaded.parameters}}; renderInputs(); recalculate(); } catch(error) { alert(`Не удалось открыть проект: ${error.message}`); } e.target.value=''; });
+$('#fileInput').addEventListener('change', async e => { const file=e.target.files[0]; if(!file)return; try { const loaded=JSON.parse(await file.text()); if(!loaded.parameters || !PRODUCT_TEMPLATES[loaded.template]) throw new Error('Неподдерживаемый формат проекта'); project={...DEFAULT_PROJECT,...loaded,parameters:{...DEFAULT_PROJECT.parameters,...loaded.parameters},edgeOverrides:{...(loaded.edgeOverrides||{})}}; renderInputs(); recalculate(); } catch(error) { alert(`Не удалось открыть проект: ${error.message}`); } e.target.value=''; });
 $('#exportCsv').addEventListener('click', () => { if(!result.valid)return alert('Экспорт заблокирован: сначала исправьте ошибки расчёта.'); const blob=new Blob(['\ufeff'+exportCsv(result)],{type:'text/csv;charset=utf-8'}); const a=Object.assign(document.createElement('a'),{href:URL.createObjectURL(blob),download:'specification.csv'}); a.click(); URL.revokeObjectURL(a.href); });
 
 function renderPartsDrawing(r) {
@@ -103,6 +117,7 @@ const canvas=$('#canvas');
 let orbit={theta:VIEW_PRESETS.iso.theta,phi:VIEW_PRESETS.iso.phi,scale:1};
 let viewMode='iso';
 let showEdgeBand=true;
+let model3dFailed=false;
 let frame={target:{x:0,y:0,z:0},radius:1,distance:3};
 let materials=null;
 
@@ -171,6 +186,11 @@ function bindOrbit(){
     applyCamera();
   },{passive:false});
 }
+function fail3D(label,error){
+  model3dFailed=true;
+  $('#modelStatus').textContent='3D недоступна — ниже показана схема деталей';
+  console.error(label,error);
+}
 function init3D(){
   document.querySelectorAll('[data-view]').forEach(button=>button.addEventListener('click',()=>setView(button.dataset.view)));
   $('#showEdge')?.addEventListener('change',e=>{showEdgeBand=e.target.checked;renderModel(result);});
@@ -201,12 +221,10 @@ function init3D(){
       renderModel(result);
       animate();
     }catch(error){
-      $('#modelStatus').textContent='3D недоступна — ниже показана схема деталей';
-      console.error('Parametrix 3D initialization failed:',error);
+      fail3D('Parametrix 3D initialization failed:',error);
     }
   }).catch(error=>{
-    $('#modelStatus').textContent='3D недоступна — ниже показана схема деталей';
-    console.error('Parametrix 3D module failed to load:',error);
+    fail3D('Parametrix 3D module failed to load:',error);
   });
 }
 function animate(){if(!renderer||!scene||!camera)return;requestAnimationFrame(animate);renderer.render(scene,camera);}

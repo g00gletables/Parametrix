@@ -11,5 +11,8 @@
   },
   "dependencies": {
     "three": "^0.180.0"
+  },
+  "devDependencies": {
+    "jsdom": "^30.1.2"
   }
 }
