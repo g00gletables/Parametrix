@@ -1,0 +1,14 @@
+{
+  "name": "parametrix",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Локальный параметрический конструктор изделий",
+  "type": "module",
+  "scripts": {
+    "start": "node index.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "three": "^0.180.0"
+  }
+}
