@@ -27,6 +27,25 @@ test('material thickness changes derived width', () => {
   assert.equal(result.parts.find(p => p.id === 'top').length, 764);
 });
 
+test('one door uses 2 mm body and door gaps', () => {
+  const result = calculate(project({ doors: 1 }));
+  assert.equal(result.valid, true);
+  const door = result.parts.find(p => p.id === 'door');
+  assert.equal(door.quantity, 1);
+  assert.equal(door.length, 764);
+  assert.equal(door.width, 680);
+  assert.equal(door.doorGap, 2);
+});
+
+test('two doors include a 2 mm gap between doors', () => {
+  const result = calculate(project({ doors: 2 }));
+  assert.equal(result.valid, true);
+  const door = result.parts.find(p => p.id === 'door');
+  assert.equal(door.quantity, 2);
+  assert.equal(door.length, 382);
+  assert.equal(door.width, 680);
+});
+
 test('shelf adds one part', () => {
   const result = calculate(project({ shelf: true }));
   assert.equal(result.valid, true);
@@ -35,6 +54,12 @@ test('shelf adds one part', () => {
 
 test('invalid dimensions block calculation', () => {
   const result = calculate(project({ width: 0 }));
+  assert.equal(result.valid, false);
+  assert.equal(result.parts.length, 0);
+});
+
+test('invalid edge thickness is rejected', () => {
+  const result = calculate(project({ edgeThickness: 6 }));
   assert.equal(result.valid, false);
   assert.equal(result.parts.length, 0);
 });
