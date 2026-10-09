@@ -36,7 +36,9 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
     let file;
-    if (url.pathname.startsWith('/node_modules/')) {
+    if (url.pathname === '/vendor/three.module.js') {
+      file = safePath(path.join(NODE_MODULES, 'three', 'build'), '/three.module.js');
+    } else if (url.pathname.startsWith('/node_modules/')) {
       file = safePath(NODE_MODULES, url.pathname.slice('/node_modules'.length));
     } else {
       const pathname = url.pathname === '/' ? '/index.html' : url.pathname;
