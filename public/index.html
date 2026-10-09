@@ -1,89 +1,28 @@
 <!doctype html>
 <html lang="ru">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Parametrix — параметрический конструктор</title>
-  <link rel="stylesheet" href="/styles.css">
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Parametrix — параметрический конструктор</title><link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand"><div class="logo-slot">LOGO</div><div><strong>Parametrix</strong><span>Параметрический конструктор</span></div></div>
-    <div class="top-actions"><button id="newProject">Новый</button><button id="saveProject">Сохранить</button><button id="loadProject">Открыть</button><input id="fileInput" type="file" accept="application/json" hidden></div>
-  </header>
-
-  <main class="workspace">
-    <aside class="panel left-panel">
-      <div class="panel-title">Параметры</div>
-      <label>Изделие
-        <select data-param="template">
-          <option value="cabinet-base">Тумбочка</option>
-          <option value="reception">Стойка ресепшен</option>
-          <option value="doors">Двери</option>
-          <option value="wardrobe">Шкаф</option>
-        </select>
-      </label>
-      <label>Ширина W, мм<input data-param="width" type="number" min="1"></label>
-      <label>Высота H, мм<input data-param="height" type="number" min="1"></label>
-      <label>Глубина D, мм<input data-param="depth" type="number" min="1"></label>
-      <label>Толщина T, мм<input data-param="thickness" type="number" min="1"></label>
-
-      <div class="subsection">
-        <div class="subsection-title">Двери</div>
-        <label>Количество дверей
-          <select data-param="doors">
-            <option value="0">Нет дверей</option>
-            <option value="1">1 дверь</option>
-            <option value="2">2 двери</option>
-            <option value="3">3 двери</option>
-            <option value="4">4 двери</option>
-          </select>
-        </label>
-        <div class="hint compact">Зазор между дверью и корпусом и между соседними дверями — 2 мм по правилу.</div>
-      </div>
-
-      <div class="subsection">
-        <div class="subsection-title">Кромка</div>
-        <label>Толщина кромки, мм<input data-param="edgeThickness" type="number" min="2" max="5" step="1"></label>
-        <div class="edge-grid">
-          <label class="check"><input data-edge="top" type="checkbox"> Верх</label>
-          <label class="check"><input data-edge="bottom" type="checkbox"> Низ</label>
-          <label class="check"><input data-edge="left" type="checkbox"> Лево</label>
-          <label class="check"><input data-edge="right" type="checkbox"> Право</label>
-        </div>
-        <div class="hint compact">Стороны кромления пока сохраняются в проекте; влияние кромки на карту раскроя уточним отдельным правилом.</div>
-      </div>
-
-      <label class="check"><input data-param="shelf" type="checkbox"> Добавить полку</label>
-      <div class="hint">Вводятся целевые параметры изделия. Технологические значения, которые оператор не настраивает, задаются правилами шаблона.</div>
-      <button id="recalculate" class="primary">Пересчитать</button>
-    </aside>
-
-    <section class="viewer panel">
-      <div class="viewer-head"><div><div class="panel-title">Визуализация</div><small id="modelStatus">Модель актуальна</small></div><div class="view-buttons"><button data-view="iso">3D</button><button data-view="front">Спереди</button><button data-view="side">Сбоку</button><button data-view="top">Сверху</button></div></div>
-      <div id="canvas"></div>
-      <div class="drawing-head">Схема деталей</div>
-      <div id="partsDrawing" class="parts-drawing"></div>
-    </section>
-
-    <aside class="panel right-panel">
-      <div class="panel-title">Результат</div>
-      <div class="status" id="status">Проверка…</div>
-      <div class="summary" id="summary"></div>
-      <div class="panel-title small-title">Предупреждения</div>
-      <div id="warnings" class="warnings"></div>
-      <div class="panel-title small-title">Расчёт</div>
-      <div id="trace" class="trace"></div>
-    </aside>
-  </main>
-
-  <section class="spec panel">
-    <div class="spec-head"><div><div class="panel-title">Спецификация</div><small id="ruleVersion"></small></div><button id="exportCsv">Экспорт CSV</button></div>
-    <div class="table-wrap"><table><thead><tr><th>Деталь</th><th>Кол.</th><th>Длина</th><th>Ширина</th><th>Толщина</th><th>Материал</th><th>Правила</th></tr></thead><tbody id="parts"></tbody></table></div>
-  </section>
-
-  <footer>Parametrix MVP · локальная обработка · <span id="projectVersion"></span></footer>
-  <script type="importmap">{"imports":{"three":"/vendor/three.module.js"}}</script>
-  <script type="module" src="/app.js"></script>
-</body>
-</html>
+<header class="topbar"><div class="brand"><div class="logo-slot">LOGO</div><div><strong>Parametrix</strong><span>Параметрический конструктор</span></div></div><div class="top-actions"><button id="newProject">Новый</button><button id="saveProject">Сохранить</button><button id="loadProject">Открыть</button><input id="fileInput" type="file" accept="application/json" hidden></div></header>
+<main class="workspace">
+  <aside class="panel left-panel">
+    <div class="panel-title">Параметры</div>
+    <label>Изделие<select data-param="template"><option value="cabinet-base">Тумбочка</option><option value="reception">Стойка ресепшен</option><option value="doors">Двери</option><option value="wardrobe">Шкаф</option></select></label>
+    <label>Ширина W, мм<input data-param="width" type="number" min="1"></label>
+    <label>Высота H, мм<input data-param="height" type="number" min="1"></label>
+    <label>Глубина D, мм<input data-param="depth" type="number" min="1"></label>
+    <label>Толщина T, мм<input data-param="thickness" type="number" min="1"></label>
+    <div class="subsection"><div class="subsection-title">Двери</div><label>Количество дверей<select data-param="doors"><option value="0">Нет дверей</option><option value="1">1 дверь</option><option value="2">2 двери</option></select></label><div class="hint compact">Максимум 2 двери. Зазор между дверью и корпусом и между дверями — 2 мм по правилу.</div></div>
+    <div class="subsection"><div class="subsection-title">Полка</div><label class="check"><input data-param="shelf" type="checkbox"> Добавить полку</label><label>Исполнение полки<select data-param="shelfRemovable"><option value="false">Стационарная</option><option value="true">Съёмная</option></select></label><div class="hint compact">Для стационарной полки кромка автоматически назначается только на открытый торец. Для съёмной — на все стороны, плюс технологический зазор 2 мм по бокам.</div></div>
+    <div class="subsection"><div class="subsection-title">Кромка</div><label>Толщина кромки, мм<input data-param="edgeThickness" type="number" min="2" max="5" step="1"></label><div class="hint compact">Стороны кромления вручную не выбираются: они определяются правилами по назначению детали и её сопряжению с другими деталями.</div></div>
+    <div class="hint">Вводятся целевые параметры изделия. Технологические значения, которые оператор не настраивает, задаются правилами шаблона.</div><button id="recalculate" class="primary">Пересчитать</button>
+  </aside>
+  <section class="viewer panel"><div class="viewer-head"><div><div class="panel-title">Визуализация</div><small id="modelStatus">Модель актуальна</small></div><div class="view-buttons"><button data-view="iso">3D</button><button data-view="front">Спереди</button><button data-view="side">Сбоку</button><button data-view="top">Сверху</button></div></div><div id="canvas"></div><div class="drawing-head">Схема деталей</div><div id="partsDrawing" class="parts-drawing"></div></section>
+  <aside class="panel right-panel"><div class="panel-title">Результат</div><div class="status" id="status">Проверка…</div><div class="summary" id="summary"></div><div class="panel-title small-title">Предупреждения</div><div id="warnings" class="warnings"></div><div class="panel-title small-title">Расчёт</div><div id="trace" class="trace"></div></aside>
+</main>
+<section class="spec panel"><div class="spec-head"><div><div class="panel-title">Спецификация</div><small id="ruleVersion"></small></div><button id="exportCsv">Экспорт CSV</button></div><div class="table-wrap"><table><thead><tr><th>Деталь</th><th>Кол.</th><th>Длина</th><th>Ширина</th><th>Толщина</th><th>Материал</th><th>Кромка</th><th>Правила</th></tr></thead><tbody id="parts"></tbody></table></div></section>
+<footer>Parametrix MVP · локальная обработка · <span id="projectVersion"></span></footer>
+<script type="importmap">{"imports":{"three":"/vendor/three.module.js"}}</script><script type="module" src="/app.js"></script>
+</body></html>
