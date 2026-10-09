@@ -126,3 +126,13 @@ test('AT-15: неизвестные стороны кромки игнориру
   assert.equal(r.valid, true);
   assert.deepEqual(r.parts.find(item => item.id === 'top').edge, []);
 });
+
+
+test('AT-16: сборка не создаётся с отрицательной глубиной стационарной полки', () => {
+  const p = project();
+  p.parameters.shelf = true;
+  p.parameters.depth = 1;
+  const r = calculate(p);
+  assert.equal(r.valid, false);
+  assert.equal(r.parts.length, 0);
+});
