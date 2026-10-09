@@ -47,24 +47,34 @@ const SIDE_BY_DIRECTION = { '+x':'right', '-x':'left', '+y':'top', '-y':'bottom'
 
 // Экземпляр сборки задаётся занимаемым объёмом (min/max) в миллиметрах.
 // Начало координат — центр основания изделия на уровне пола: X = ширина, Y = высота, Z = глубина.
-function instance(id, partId, name, min, max, extra = {}) {
-  return { id, partId, name, min:{ x:min[0], y:min[1], z:min[2] }, max:{ x:max[0], y:max[1], z:max[2] }, ...extra };
+// Ось толщины — та, вдоль которой размер равен толщине материала.
+// Минимальный размер использовать нельзя: узкая дверь оказалась бы «повёрнутой».
+function thicknessAxisOf(size, materialThickness) {
+  const matching = AXES.filter(axis => Math.abs(size[axis] - materialThickness) < EPS);
+  if (matching.length === 1) return matching[0];
+  return AXES.reduce((acc, axis) => (size[axis] < size[acc] ? axis : acc), 'x');
+}
+
+function instance(id, partId, name, min, max, materialThickness, extra = {}) {
+  const lo = { x:min[0], y:min[1], z:min[2] }, hi = { x:max[0], y:max[1], z:max[2] };
+  const size = { x:hi.x - lo.x, y:hi.y - lo.y, z:hi.z - lo.z };
+  return { id, partId, name, min: lo, max: hi, size, thicknessAxis: thicknessAxisOf(size, materialThickness), ...extra };
 }
 
 function buildInstances(p, template, g) {
   const halfW = p.width / 2, halfD = p.depth / 2, T = p.thickness, C = p.floorGap, H = p.height;
   const innerHalf = g.innerWidth / 2;
   const list = [
-    instance('side-left-1', 'side-left', 'Боковина левая', [-halfW, C, -halfD], [-halfW + T, C + g.bodyHeight, halfD]),
-    instance('side-right-1', 'side-right', 'Боковина правая', [halfW - T, C, -halfD], [halfW, C + g.bodyHeight, halfD]),
-    instance('top-1', 'top', 'Верх', [-innerHalf, H - T, -halfD], [innerHalf, H, halfD]),
-    instance('bottom-1', 'bottom', 'Дно', [-innerHalf, C, -halfD], [innerHalf, C + T, halfD])
+    instance('side-left-1', 'side-left', 'Боковина левая', [-halfW, C, -halfD], [-halfW + T, C + g.bodyHeight, halfD], T),
+    instance('side-right-1', 'side-right', 'Боковина правая', [halfW - T, C, -halfD], [halfW, C + g.bodyHeight, halfD], T),
+    instance('top-1', 'top', 'Верх', [-innerHalf, H - T, -halfD], [innerHalf, H, halfD], T),
+    instance('bottom-1', 'bottom', 'Дно', [-innerHalf, C, -halfD], [innerHalf, C + T, halfD], T)
   ];
   if (p.shelf) {
     const gap = p.shelfRemovable ? template.rules.removableShelfGap : 0;
     const y0 = C + g.bodyHeight / 2 - T / 2;
     list.push(instance('shelf-1', 'shelf', p.shelfRemovable ? 'Полка съёмная' : 'Полка',
-      [-innerHalf + gap, y0, -halfD], [innerHalf - gap, y0 + T, halfD], { shelfRemovable: p.shelfRemovable }));
+      [-innerHalf + gap, y0, -halfD], [innerHalf - gap, y0 + T, halfD], T, { shelfRemovable: p.shelfRemovable }));
   }
   if (p.doors > 0) {
     const gap = template.rules.doorGap;
@@ -73,7 +83,7 @@ function buildInstances(p, template, g) {
     for (let i = 0; i < p.doors; i++) {
       const x0 = -innerHalf + gap + i * (doorWidth + gap);
       list.push(instance(`door-${i + 1}`, 'door', 'Дверь',
-        [x0, C + gap, halfD], [x0 + doorWidth, C + gap + doorHeight, halfD + T], { occurrence: i + 1 }));
+        [x0, C + gap, halfD], [x0 + doorWidth, C + gap + doorHeight, halfD + T], T, { occurrence: i + 1 }));
     }
   }
   return list;
@@ -90,15 +100,99 @@ const emptyAssembly = () => ({ coordinateSystem: ASSEMBLY_COORDINATES, instances
 function toAssembly(instances) {
   return {
     coordinateSystem: ASSEMBLY_COORDINATES,
-    instances: instances.map(({ min, max, ...rest }) => {
-      const size = { x: max.x - min.x, y: max.y - min.y, z: max.z - min.z };
-      const position = { x: (min.x + max.x) / 2, y: (min.y + max.y) / 2, z: (min.z + max.z) / 2 };
-      const thicknessAxis = AXES.reduce((acc, axis) => (size[axis] < size[acc] ? axis : acc), 'x');
-      return { ...rest, position, size, rotation: { x: 0, y: 0, z: 0 }, thicknessAxis };
-    })
+    instances: instances.map(({ min, max, size, thicknessAxis, ...rest }) => ({
+      ...rest, position: { x: (min.x + max.x) / 2, y: (min.y + max.y) / 2, z: (min.z + max.z) / 2 },
+      size, rotation: { x: 0, y: 0, z: 0 }, thicknessAxis
+    }))
   };
 }
 
+
+const EPS = 1e-9;
+const EDGE_ORDER = ['left', 'right', 'top', 'bottom', 'front', 'back'];
+const IN_PLANE = { x: ['y', 'z'], y: ['x', 'z'], z: ['x', 'y'] };
+
+// Две оси в плоскости детали: первая даёт «длину» в спецификации, вторая — «ширину».
+function inPlaneAxes(thicknessAxis) {
+  const rest = IN_PLANE[thicknessAxis];
+  const widthAxis = rest.includes('z') ? 'z' : 'y';
+  return { lengthAxis: rest.find(a => a !== widthAxis), widthAxis };
+}
+
+// Доля торца target, закрытая плоскостью other (0…1).
+function faceCoverage(target, other, axis, sign) {
+  const plane = sign > 0 ? target.max[axis] : target.min[axis];
+  const touches = sign > 0 ? other.min[axis] : other.max[axis];
+  if (Math.abs(touches - plane) > EPS) return 0;
+  let covered = 1, total = 1;
+  for (const a of AXES) {
+    if (a === axis) continue;
+    const overlap = Math.min(target.max[a], other.max[a]) - Math.max(target.min[a], other.min[a]);
+    if (overlap <= 0) return 0;
+    covered *= overlap;
+    total *= target.max[a] - target.min[a];
+  }
+  return total > 0 ? covered / total : 0;
+}
+
+// R-007: торец, прикасающийся к плоскости другой детали, не кромится; открытый — кромится.
+function computeBanding(instances, edgeThickness) {
+  const result = new Map();
+  for (const target of instances) {
+    const records = [];
+    for (const axis of IN_PLANE[target.thicknessAxis]) {
+      for (const sign of [-1, 1]) {
+        const direction = `${sign > 0 ? '+' : '-'}${axis}`;
+        let covered = 0;
+        const closedBy = [];
+        for (const other of instances) {
+          if (other.id === target.id) continue;
+          const share = faceCoverage(target, other, axis, sign);
+          if (share > 0) { covered += share; closedBy.push(other.name); }
+        }
+        covered = Math.min(1, covered);
+        const closed = covered >= 1 - EPS;
+        const side = SIDE_BY_DIRECTION[direction];
+        const percent = Math.round(covered * 100);
+        records.push({
+          side, direction, axis, closed, coverage: covered,
+          closedBy: closed ? [...new Set(closedBy)] : [],
+          reason: closed
+            ? `Торец «${side}» (${direction}) полностью закрыт плоскостью: ${[...new Set(closedBy)].join(', ')}. Кромка не нужна.`
+            : covered > 0
+              ? `Торец «${side}» (${direction}) закрыт только на ${percent}% — открытый участок требует кромку ${edgeThickness} мм.`
+              : `Торец «${side}» (${direction}) не прикасается к плоскостям других деталей — нужна кромка ${edgeThickness} мм.`
+        });
+      }
+    }
+    result.set(target.id, records);
+  }
+  return result;
+}
+
+// R-010: размер в раскрой уменьшается на толщину кромки по каждому открытому торцу.
+function derivePartSpecs(instances, banding, edgeThickness) {
+  const specs = new Map();
+  for (const inst of instances) {
+    if (specs.has(inst.partId)) continue;
+    const records = banding.get(inst.id);
+    const { lengthAxis, widthAxis } = inPlaneAxes(inst.thicknessAxis);
+    const shrink = { x: 0, y: 0, z: 0 };
+    for (const r of records) if (!r.closed) shrink[r.axis] += edgeThickness;
+    const cut = {
+      x: inst.max.x - inst.min.x - shrink.x,
+      y: inst.max.y - inst.min.y - shrink.y,
+      z: inst.max.z - inst.min.z - shrink.z
+    };
+    const ordered = [...records].sort((a, b) => EDGE_ORDER.indexOf(a.side) - EDGE_ORDER.indexOf(b.side));
+    specs.set(inst.partId, {
+      length: cut[lengthAxis], width: cut[widthAxis], thickness: cut[inst.thicknessAxis],
+      edge: ordered.filter(r => !r.closed).map(r => r.side),
+      edges: ordered, lengthAxis, widthAxis, thicknessAxis: inst.thicknessAxis
+    });
+  }
+  return specs;
+}
 
 export function calculate(project) {
   const template = getTemplate(project.template);
@@ -126,28 +220,24 @@ export function calculate(project) {
     {id:'R-003',target:'innerWidth',formula:'W − 2T',inputs:{W:p.width,T:p.thickness},result:innerWidth,explanation:`${innerWidth} мм = внешняя ширина ${p.width} мм − левая и правая боковины по ${p.thickness} мм.`}
   ];
 
-  const parts = [
-    part('side-left','Боковина левая',1,bodyHeight,p.depth,p.thickness,['R-002'],{edge:[],assembly:'сопрягаемые детали закрывают торцы'}),
-    part('side-right','Боковина правая',1,bodyHeight,p.depth,p.thickness,['R-002'],{edge:[],assembly:'сопрягаемые детали закрывают торцы'}),
-    part('top','Верх',1,innerWidth,p.depth,p.thickness,['R-003'],{edge:[],assembly:'боковины прилегают к торцам'}),
-    part('bottom','Дно',1,innerWidth,p.depth,p.thickness,['R-003'],{edge:[],assembly:'боковины прилегают к торцам'})
-  ];
+  const instances = buildInstances(p, template, { bodyHeight, innerWidth });
+  const invalidExtent = instances.filter(i => AXES.some(a => !(i.max[a] - i.min[a] > 0)));
+  if (invalidExtent.length) {
+    const first = invalidExtent[0];
+    const code = first.partId === 'door' ? 'DOORS_DO_NOT_FIT' : first.partId === 'shelf' ? 'SHELF_DOES_NOT_FIT' : 'PART_DOES_NOT_FIT';
+    validation.errors.push({level:'error',code,parameter:first.partId,message:`«${first.name}» не помещается в изделие при заданных размерах.`});
+    return {valid:false,schemaVersion:SCHEMA_VERSION,rulesVersion:RULES_VERSION,template:template.id,templateName:template.name,parts:[],assembly:emptyAssembly(),warnings:[...validation.errors,...validation.warnings],trace};
+  }
+
+  const banding = computeBanding(instances, p.edgeThickness);
+  const specs = derivePartSpecs(instances, banding, p.edgeThickness);
 
   if (p.shelf) {
     if (p.shelfRemovable) {
       const gap = template.rules.removableShelfGap;
-      const shelfLength = innerWidth - 2*gap - 2*p.edgeThickness;
-      const shelfWidth = p.depth - 2*p.edgeThickness;
-      if (shelfLength <= 0 || shelfWidth <= 0) {
-        validation.errors.push({level:'error',code:'SHELF_DOES_NOT_FIT',parameter:'shelf',message:'Съёмная полка не помещается при заданных размерах.'});
-        return {valid:false,schemaVersion:SCHEMA_VERSION,rulesVersion:RULES_VERSION,template:template.id,templateName:template.name,parts:[],assembly:emptyAssembly(),warnings:[...validation.errors,...validation.warnings],trace};
-      }
-      trace.push({id:'R-008',target:'removableShelf',formula:'W − 2T − 2G − 2E; D − 2E',inputs:{W:p.width,T:p.thickness,G:gap,D:p.depth,E:p.edgeThickness},result:`${shelfLength} × ${shelfWidth}`,explanation:`Съёмная полка имеет кромку со всех четырёх сторон и дополнительный боковой зазор ${gap} мм с каждой стороны. Размер уменьшается также на толщину кромки по соответствующим сторонам.`});
-      parts.push(part('shelf','Полка съёмная',1,shelfLength,shelfWidth,p.thickness,['R-003','R-008'],{edge:['left','right','front','back'],shelfRemovable:true,shelfGap:gap}));
+      trace.push({id:'R-008',target:'removableShelf',formula:'проём − 2G, затем − 2E по открытым торцам',inputs:{W:p.width,T:p.thickness,G:gap,D:p.depth,E:p.edgeThickness},result:`зазор ${gap} мм`,explanation:`Съёмная полка не прикасается к корпусу: технологический зазор ${gap} мм остаётся и по бокам, и спереди, и сзади, поэтому все четыре торца открыты и получают кромку.`});
     } else {
-      const shelfWidth = p.depth - p.edgeThickness;
-      trace.push({id:'R-004',target:'fixedShelf',formula:'D − E',inputs:{D:p.depth,E:p.edgeThickness},result:`${innerWidth} × ${shelfWidth}`,explanation:'Стационарная полка сопрягается с корпусом с трёх сторон; кромка нужна только на открытом переднем торце.'});
-      parts.push(part('shelf','Полка',1,innerWidth,shelfWidth,p.thickness,['R-003','R-004'],{edge:['front'],shelfRemovable:false}));
+      trace.push({id:'R-004',target:'fixedShelf',formula:'вплотную к боковинам, кромка по открытым торцам',inputs:{D:p.depth,E:p.edgeThickness},result:'левый и правый торцы закрыты',explanation:'Стационарная полка ставится вплотную к боковинам, поэтому её левый и правый торцы закрыты плоскостями боковин. Передний и задний торцы ни к чему не прикасаются — на них нужна кромка.'});
     }
   }
 
@@ -155,17 +245,33 @@ export function calculate(project) {
     const gap = template.rules.doorGap;
     const doorHeight = bodyHeight - 2*gap;
     const doorWidth = (innerWidth - 2*gap - (p.doors-1)*gap) / p.doors;
-    if (doorHeight <= 0 || doorWidth <= 0) {
-      validation.errors.push({level:'error',code:'DOORS_DO_NOT_FIT',parameter:'doors',message:'Двери не помещаются в проём при заданных размерах.'});
-      return {valid:false,schemaVersion:SCHEMA_VERSION,rulesVersion:RULES_VERSION,template:template.id,templateName:template.name,parts:[],assembly:emptyAssembly(),warnings:[...validation.errors,...validation.warnings],trace};
-    }
     trace.push({id:'R-005',target:'doorGap',formula:'правило = 2 мм',inputs:{},result:gap,explanation:'Между дверью и корпусом, а также между двумя дверями оставляется зазор 2 мм.'});
-    trace.push({id:'R-006',target:'doorSize',formula:'(W − 2T − 2G − (N − 1)G) / N × (H − C − 2G)',inputs:{W:p.width,T:p.thickness,G:gap,N:p.doors,H:p.height,C:p.floorGap},result:`${doorWidth} × ${doorHeight}`,explanation:`Размер каждой двери рассчитывается по проёму и обязательным зазорам. Кромка автоматически назначается по всем четырём торцам.`});
-    parts.push(part('door','Дверь',p.doors,doorWidth,doorHeight,p.thickness,['R-005','R-006'],{edge:['left','right','front','back'],doorGap:gap}));
+    trace.push({id:'R-006',target:'doorSize',formula:'(W − 2T − 2G − (N − 1)G) / N × (H − C − 2G)',inputs:{W:p.width,T:p.thickness,G:gap,N:p.doors,H:p.height,C:p.floorGap},result:`${doorWidth} × ${doorHeight}`,explanation:`Размер каждой двери рассчитывается по проёму и обязательным зазорам. Из-за зазоров дверные торцы не прикасаются к корпусу, поэтому кромка назначается на все четыре стороны.`});
   }
 
-  trace.push({id:'R-007',target:'edgeRules',formula:'по взаимному расположению деталей',inputs:{},result:'автоматически',explanation:'Кромка определяется для каждой детали отдельно: по назначению детали и по тому, закрывается ли её торец сопрягаемой плоскостью.'});
-  const instances = buildInstances(p, template, { bodyHeight, innerWidth });
+  const partMeta = {
+    'side-left': { name:'Боковина левая', trace:['R-002','R-007','R-010'], extra:{ assembly:'боковина задаёт внешний габарит по ширине' } },
+    'side-right': { name:'Боковина правая', trace:['R-002','R-007','R-010'], extra:{ assembly:'боковина задаёт внешний габарит по ширине' } },
+    'top': { name:'Верх', trace:['R-003','R-007','R-010'], extra:{ assembly:'верх лежит между боковинами' } },
+    'bottom': { name:'Дно', trace:['R-003','R-007','R-010'], extra:{ assembly:'дно лежит между боковинами' } },
+    'shelf': { name: p.shelfRemovable ? 'Полка съёмная' : 'Полка', trace:['R-003', p.shelfRemovable ? 'R-008' : 'R-004','R-007','R-010'], extra:{ shelfRemovable: p.shelfRemovable, shelfGap: p.shelfRemovable ? template.rules.removableShelfGap : 0 } },
+    'door': { name:'Дверь', trace:['R-005','R-006','R-007','R-010'], extra:{ doorGap: template.rules.doorGap } }
+  };
+
+  const parts = [];
+  for (const [partId, spec] of specs) {
+    if (!(spec.length > 0) || !(spec.width > 0) || !(spec.thickness > 0)) {
+      validation.errors.push({level:'error',code:'PART_DOES_NOT_FIT',parameter:partId,message:`«${partMeta[partId].name}» после кромления ${p.edgeThickness} мм не имеет положительного размера. Увеличьте габарит или уменьшите толщину кромки.`});
+      return {valid:false,schemaVersion:SCHEMA_VERSION,rulesVersion:RULES_VERSION,template:template.id,templateName:template.name,parts:[],assembly:emptyAssembly(),warnings:[...validation.errors,...validation.warnings],trace};
+    }
+    const meta = partMeta[partId];
+    const quantity = instances.filter(i => i.partId === partId).length;
+    parts.push(part(partId, meta.name, quantity, spec.length, spec.width, spec.thickness, meta.trace, { ...meta.extra, edge: spec.edge, edges: spec.edges, lengthAxis: spec.lengthAxis, widthAxis: spec.widthAxis, thicknessAxis: spec.thicknessAxis }));
+  }
+
+  trace.push({id:'R-007',target:'edgeRules',formula:'торец закрыт плоскостью другой детали → кромка не нужна',inputs:{E:p.edgeThickness},result:`${parts.reduce((n, x) => n + x.edge.length, 0)} сторон`,explanation:'Кромка назначается автоматически по взаимному расположению деталей в сборке: если торец полностью закрыт плоскостью другой детали, кромка не нужна; если торец открыт хотя бы частично, на него назначается кромка. Обоснование по каждой стороне сохранено в детали.'});
+  trace.push({id:'R-010',target:'cutSize',formula:'габарит детали − E по каждому открытому торцу',inputs:{E:p.edgeThickness},result:'в раскрой',explanation:`Размер в раскрой уменьшается на толщину кромки ${p.edgeThickness} мм по каждому открытому торцу. После кромления деталь занимает ровно тот объём, который отведён ей в сборке, поэтому внешний габарит изделия сохраняется.`});
+
   trace.push({id:'R-009',target:'assembly',formula:'единая система координат, мм',inputs:{W:p.width,H:p.height,D:p.depth,T:p.thickness,C:p.floorGap},result:`${instances.length} экз.`,explanation:`Положение каждой детали задано в общей системе координат: X — ширина, Y — высота, Z — глубина, начало — центр основания на уровне пола. Координаты указывают центр детали. Экземпляров: ${instances.length}.`});
   return {valid:true,schemaVersion:SCHEMA_VERSION,rulesVersion:RULES_VERSION,template:template.id,templateName:template.name,bounds:{width:p.width,height:p.height,depth:p.depth},bodyHeight,parts,warnings:validation.warnings,trace,rules:{floorGap:p.floorGap,floorGapRule:'R-001',doorGap:template.rules.doorGap,removableShelfGap:template.rules.removableShelfGap,edgeThickness:p.edgeThickness},assembly:toAssembly(instances)};
 }

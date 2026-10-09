@@ -16,10 +16,10 @@ test('RG-01: базовая тумба 800×700×450 при T=16', () => {
   assert.deepEqual(
     r.parts.map(p => [p.id, p.quantity, p.length, p.width, p.thickness]),
     [
-      ['side-left', 1, 684, 450, 16],
-      ['side-right', 1, 684, 450, 16],
-      ['top', 1, 768, 450, 16],
-      ['bottom', 1, 768, 450, 16]
+      ['side-left', 1, 680, 446, 16],
+      ['side-right', 1, 680, 446, 16],
+      ['top', 1, 768, 446, 16],
+      ['bottom', 1, 768, 446, 16]
     ]
   );
   assert.deepEqual(r.bounds, { width: 800, height: 700, depth: 450 });
@@ -29,32 +29,39 @@ test('RG-01: базовая тумба 800×700×450 при T=16', () => {
   assert.ok(r.rulesVersion);
 });
 
-test('RG-02: корпусные детали не имеют кромки — их торцы закрыты сопряжением', () => {
-  const r = calculate(project());
-  for (const p of r.parts) assert.deepEqual(p.edge, [], `${p.id} не должен иметь кромки`);
+test('R-007: кромка назначается автоматически по смежности деталей в сборке', () => {
+  const byId = Object.fromEntries(calculate(project()).parts.map(p => [p.id, p]));
+  // Верх и дно лежат между боковинами: их боковые торцы закрыты, передний и задний открыты.
+  assert.deepEqual(byId['top'].edge, ['front', 'back']);
+  assert.deepEqual(byId['bottom'].edge, ['front', 'back']);
+  // У боковины открыты все четыре торца: сверху и снизу ничего не примыкает,
+  // задней стенки в изделии нет, а спереди её торец не перекрывается.
+  assert.deepEqual(byId['side-left'].edge, ['top', 'bottom', 'front', 'back']);
+  assert.deepEqual(byId['side-right'].edge, ['top', 'bottom', 'front', 'back']);
 });
 
 test('RG-03: толщина материала уменьшает внутреннюю ширину (R-003)', () => {
   assert.equal(partById(calculate(project({ thickness: 18 })), 'top').length, 764);
   assert.equal(partById(calculate(project({ thickness: 25 })), 'top').length, 750);
-  assert.equal(partById(calculate(project({ thickness: 18 })), 'side-left').length, 684);
+  assert.equal(partById(calculate(project({ thickness: 18 })), 'side-left').length, 680);
 });
 
-test('RG-04: глубина передаётся в детали без изменений', () => {
+test('RG-04: глубина изделия задаёт ширину деталей с поправкой на кромку', () => {
   const r = calculate(project({ depth: 600 }));
-  for (const p of r.parts) assert.equal(p.width, 600);
+  for (const p of r.parts) assert.equal(p.width, 596, p.id); // 600 − 2·2 мм кромки спереди и сзади
+  assert.equal(r.assembly.instances[0].size.z, 600, 'в сборке деталь занимает полную глубину');
 });
 
 test('R-001: нижний зазор задаётся правилом шаблона и не переопределяется проектом', () => {
   const fromTemplate = getTemplate('cabinet-base').rules.floorGap;
   assert.equal(fromTemplate, 16);
   // Проектное значение игнорируется: зазор меняется только в правиле шаблона.
-  assert.equal(partById(calculate(project({ floorGap: 0 })), 'side-left').length, 684);
-  assert.equal(partById(calculate(project({ floorGap: 100 })), 'side-left').length, 684);
+  assert.equal(partById(calculate(project({ floorGap: 0 })), 'side-left').length, 680);
+  assert.equal(partById(calculate(project({ floorGap: 100 })), 'side-left').length, 680);
   // Удалённое из проекта поле не ломает расчёт.
   const noGap = project();
   delete noGap.parameters.floorGap;
-  assert.equal(partById(calculate(noGap), 'side-left').length, 684);
+  assert.equal(partById(calculate(noGap), 'side-left').length, 680);
 });
 
 test('R-001: в трассировке видно, что зазор учтён правилом шаблона', () => {
@@ -88,18 +95,18 @@ test('DR-01: одна дверь — зазор 2 мм по контуру пр�
   const door = partById(r, 'door');
   assert.equal(r.valid, true);
   assert.equal(door.quantity, 1);
-  assert.equal(door.length, 764); // 800 − 2·16 − 2·2
-  assert.equal(door.width, 680);  // 700 − 16 − 2·2
-  assert.deepEqual(door.edge, ['left', 'right', 'front', 'back']);
+  assert.equal(door.length, 760); // проём 800 − 2·16 − 2·2 = 764, минус 2·2 мм кромки
+  assert.equal(door.width, 676);  // проём 700 − 16 − 2·2 = 680, минус 2·2 мм кромки
+  assert.deepEqual(door.edge, ['left', 'right', 'top', 'bottom'], 'у двери нет переднего и заднего торца');
 });
 
 test('DR-02: две двери — дополнительный зазор 2 мм между дверями', () => {
   const r = calculate(project({ doors: 2 }));
   const door = partById(r, 'door');
   assert.equal(door.quantity, 2);
-  assert.equal(door.length, 381); // (768 − 2·2 − 1·2) / 2
-  assert.equal(door.width, 680);
-  assert.equal(door.length * 2 + 3 * 2, 768, 'две двери и три зазора должны заполнить проём');
+  assert.equal(door.length, 377); // проём (768 − 2·2 − 1·2) / 2 = 381, минус 2·2 мм кромки
+  assert.equal(door.width, 676);
+  assert.equal(door.length * 2 + 2 * 4 + 3 * 2, 768, 'две двери с кромкой и три зазора заполняют проём');
 });
 
 test('DR-03: больше двух дверей отклоняется', () => {
@@ -109,14 +116,17 @@ test('DR-03: больше двух дверей отклоняется', () => {
   assert.ok(r.warnings.some(w => w.code === 'INVALID_DOORS'));
 });
 
-test('SH-01: стационарная полка — кромка только на открытом переднем торце', () => {
+test('SH-01: стационарная полка — боковые торцы закрыты боковинами, передний и задний открыты', () => {
   const r = calculate(project({ shelf: true, shelfRemovable: false }));
   const shelf = partById(r, 'shelf');
   assert.equal(r.valid, true);
-  assert.equal(shelf.length, 768);
-  assert.equal(shelf.width, 448); // 450 − 2
-  assert.deepEqual(shelf.edge, ['front']);
+  assert.equal(shelf.length, 768, 'по ширине полка стоит вплотную к боковинам, кромки нет');
+  assert.equal(shelf.width, 446); // 450 − 2·2 мм кромки спереди и сзади
+  assert.deepEqual(shelf.edge, ['front', 'back']);
   assert.equal(shelf.shelfRemovable, false);
+  const closed = shelf.edges.filter(e => e.closed);
+  assert.deepEqual(closed.map(e => e.side).sort(), ['left', 'right']);
+  assert.ok(closed.every(e => e.closedBy.length > 0), 'для закрытого торца указана закрывающая деталь');
 });
 
 test('SH-02: съёмная полка — кромка по четырём сторонам и боковой зазор', () => {
@@ -196,7 +206,7 @@ test('EX-01: CSV содержит заголовок и по строке на �
   const lines = exportCsv(result).split('\r\n');
   assert.equal(lines.length, result.parts.length + 1);
   assert.match(lines[0], /^"ID детали";"Название"/);
-  assert.match(lines[1], /"side-left";"Боковина левая";"1";"684";"450";"16";"ЛДСП";"";"";"OK"$/);
+  assert.match(lines[1], /^"side-left";"Боковина левая";"1";"680";"446";"16";"ЛДСП";"top, bottom, front, back";"";"OK"$/);
 });
 
 test('EX-02: кавычки в значениях экранируются', () => {
@@ -298,4 +308,103 @@ test('AS-09: нулевой напольный зазор всё равно за
   const r = calculate(project({ floorGap: 0 }));
   assert.equal(instanceById(r, 'bottom-1').position.y, 24);
   assert.equal(calculate(project()).assembly.instances.length, r.assembly.instances.length);
+});
+
+const EDGE_VARIANTS = [
+  {}, { doors: 1 }, { doors: 2 }, { shelf: true },
+  { shelf: true, shelfRemovable: true }, { doors: 2, shelf: true, shelfRemovable: true },
+  { width: 1200, height: 900, depth: 600, thickness: 18, edgeThickness: 3 },
+  { doors: 1, shelf: true, edgeThickness: 5, thickness: 25, depth: 300 }
+];
+
+test('EB-01: у каждой кромлющейся стороны есть обоснование', () => {
+  for (const overrides of EDGE_VARIANTS) {
+    const r = calculate(project(overrides));
+    for (const p of r.parts) {
+      assert.equal(p.edges.length, 4, `${p.id}: у детали должно быть четыре торца`);
+      assert.deepEqual(p.edge, p.edges.filter(e => !e.closed).map(e => e.side));
+      for (const e of p.edges) {
+        assert.ok(e.reason.length > 20, `${p.id}.${e.side}`);
+        assert.equal(typeof e.closed, 'boolean');
+        assert.equal(typeof e.coverage, 'number');
+        if (e.closed) assert.ok(e.closedBy.length > 0, `${p.id}.${e.side} закрыт, но не указано чем`);
+      }
+    }
+  }
+});
+
+test('R-010: раскрой равен объёму в сборке минус кромка по открытым торцам', () => {
+  for (const overrides of EDGE_VARIANTS) {
+    const r = calculate(project(overrides));
+    const E = r.rules.edgeThickness;
+    for (const inst of r.assembly.instances) {
+      const p = partById(r, inst.partId);
+      const cut = { [p.thicknessAxis]: p.thickness, [p.lengthAxis]: p.length, [p.widthAxis]: p.width };
+      for (const axis of ['x', 'y', 'z']) {
+        const open = p.edges.filter(e => e.axis === axis && !e.closed).length;
+        assert.equal(cut[axis], inst.size[axis] - open * E, `${JSON.stringify(overrides)} ${inst.id}.${axis}`);
+      }
+    }
+  }
+});
+
+test('R-010: после кромления внешний габарит изделия не меняется', () => {
+  for (const overrides of EDGE_VARIANTS) {
+    const r = calculate(project(overrides));
+    const box = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
+    for (const i of r.assembly.instances) {
+      box.minX = Math.min(box.minX, i.position.x - i.size.x / 2);
+      box.maxX = Math.max(box.maxX, i.position.x + i.size.x / 2);
+      box.minY = Math.min(box.minY, i.position.y - i.size.y / 2);
+      box.maxY = Math.max(box.maxY, i.position.y + i.size.y / 2);
+    }
+    assert.equal(box.maxX - box.minX, r.bounds.width, JSON.stringify(overrides));
+    assert.equal(box.maxY, r.bounds.height, JSON.stringify(overrides));
+  }
+});
+
+test('EB-02: толщина кромки меняет только раскрой, а не объём в сборке', () => {
+  const thin = calculate(project({ edgeThickness: 2 }));
+  const thick = calculate(project({ edgeThickness: 5 }));
+  assert.deepEqual(
+    thin.assembly.instances.map(i => i.size),
+    thick.assembly.instances.map(i => i.size),
+    'размещение деталей не зависит от толщины кромки'
+  );
+  assert.equal(partById(thin, 'side-left').length, 680);
+  assert.equal(partById(thick, 'side-left').length, 674); // 684 − 2·5
+  assert.equal(partById(thick, 'top').width, 440);        // 450 − 2·5
+});
+
+test('EB-03: закрытый торец становится открытым, когда соседняя деталь исчезает', () => {
+  const withShelf = partById(calculate(project({ shelf: true })), 'top');
+  const withoutShelf = partById(calculate(project()), 'top');
+  assert.deepEqual(withShelf.edge, ['front', 'back']);
+  assert.deepEqual(withoutShelf.edge, ['front', 'back']);
+  // Верх по-прежнему закрыт боковинами, а вот боковины не закрываются ничем.
+  const side = partById(calculate(project()), 'side-left');
+  assert.deepEqual(side.edge, ['top', 'bottom', 'front', 'back']);
+  assert.ok(side.edges.every(e => e.coverage === 0));
+});
+
+test('EB-04: дверь стоит перед корпусом и поэтому кромится по четырём сторонам', () => {
+  const r = calculate(project({ doors: 1, shelf: true }));
+  const door = partById(r, 'door');
+  assert.deepEqual(door.edge, ['left', 'right', 'top', 'bottom']);
+  // Полка за дверью всё равно открыта: двери перекрывают её торец не полностью.
+  const shelf = partById(r, 'shelf');
+  const front = shelf.edges.find(e => e.side === 'front');
+  assert.equal(front.closed, false);
+  assert.ok(front.coverage > 0 && front.coverage < 1, 'дверь прикрывает торец полки лишь частично');
+});
+
+test('EB-05: кромка не может съесть деталь целиком', () => {
+  // Проём между двумя дверями получается 3 мм — после кромки 2 мм с каждой стороны размера не остаётся.
+  const r = calculate(project({ width: 44, thickness: 16, doors: 2 }));
+  assert.equal(r.valid, false);
+  assert.ok(r.warnings.some(w => w.code === 'PART_DOES_NOT_FIT'), r.warnings.map(w => w.code).join(','));
+  assert.equal(r.parts.length, 0);
+  assert.equal(r.assembly.instances.length, 0);
+  // При одной двери тот же габарит остаётся рабочим.
+  assert.equal(calculate(project({ width: 44, thickness: 16, doors: 1 })).valid, true);
 });
