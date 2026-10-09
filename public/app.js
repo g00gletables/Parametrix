@@ -6,6 +6,7 @@ let result = calculate(project);
 const $ = selector => document.querySelector(selector);
 const inputs = [...document.querySelectorAll('[data-param]')];
 let selectedPartId = null;
+let detailProjection = '2d';
 let THREE = null, scene = null, camera = null, renderer = null, group = null;
 
 function renderInputs() {
@@ -69,13 +70,14 @@ function renderPartsDrawing(r) {
   if (!r.valid || !r.parts.length) {
     host.innerHTML='<div class="drawing-empty">После корректного расчёта здесь появятся схемы деталей.</div>';
     host.classList.remove('has-selection');
-    viewer?.classList.remove('has-part-selection');
+    viewer?.classList.remove('has-part-selection','show-part-3d');
     return;
   }
   const selected = r.parts.find(p => p.id === selectedPartId);
   const list = selected ? [selected, ...r.parts.filter(p => p.id !== selectedPartId)] : r.parts;
   host.classList.toggle('has-selection', Boolean(selected));
   viewer?.classList.toggle('has-part-selection', Boolean(selected));
+  viewer?.classList.toggle('show-part-3d', Boolean(selected && detailProjection==='3d'));
   const maxL = Math.max(...r.parts.map(p=>Number(p.length)||1)), maxW = Math.max(...r.parts.map(p=>Number(p.width)||1));
   host.innerHTML = list.map((p,index) => {
     const large=Boolean(selected && index===0), rw=large?800:240, rh=large?480:100;
@@ -84,18 +86,81 @@ function renderPartsDrawing(r) {
     const rectW=Math.min(maxRectW,maxRectH/ratio);
     const rectH=rectW*ratio;
     const x=(rw-rectW)/2,y=(rh-rectH)/2,qty=p.quantity>1?` × ${p.quantity}`:'',edge=p.edge?.length?`Кромка: ${p.edge.join(', ')}`:'Без кромки';
-    return `<button class="part-card ${large?'expanded':''}" data-part-id="${p.id}" type="button" aria-pressed="${large}"><svg viewBox="0 0 ${rw} ${rh}" preserveAspectRatio="xMidYMid meet" aria-label="${p.name}"><rect x="${x}" y="${y}" width="${rectW}" height="${rectH}" rx="3" fill="#e1e4e7" stroke="#6e757d" stroke-width="${large?2:1}"/><text x="${rw/2}" y="${Math.max(18,y-12)}" text-anchor="middle" class="drawing-dim">${p.length} × ${p.width} мм</text></svg><div class="part-name">${p.name}${qty}</div><div class="part-size">${p.length} × ${p.width} × ${p.thickness} мм</div><div class="part-edge">${edge}</div></button>`;
+    const edgeLines=[
+      {key:'back',x1:x,y1:y,x2:x+rectW,y2:y},
+      {key:'front',x1:x,y1:y+rectH,x2:x+rectW,y2:y+rectH},
+      {key:'left',x1:x,y1:y,x2:x,y2:y+rectH},
+      {key:'right',x1:x+rectW,y1:y,x2:x+rectW,y2:y+rectH}
+    ].filter(side=>p.edge?.includes(side.key)).map(side=>`<line x1="${side.x1}" y1="${side.y1}" x2="${side.x2}" y2="${side.y2}" stroke="#c46a16" stroke-width="${large?5:2}" stroke-linecap="round"/>`).join('');
+    const edgeControls=large?'<fieldset class="edge-controls"><legend>Кромка по сторонам детали</legend>'+[
+      ['back','Задний торец'],['front','Передний торец'],['left','Левый торец'],['right','Правый торец']
+    ].map(([key,label])=>`<label><input type="checkbox" data-edge="${key}" ${p.edge?.includes(key)?'checked':''}> ${label}</label>`).join('')+'</fieldset>':'';
+    return `<div class="part-card ${large?'expanded':''}" data-part-id="${p.id}" role="group" aria-label="${p.name}">${large?'<div class="part-view-toggle"><button type="button" data-detail-view="2d" aria-pressed="'+(detailProjection==='2d')+'">2D-чертёж</button><button type="button" data-detail-view="3d" aria-pressed="'+(detailProjection==='3d')+'">3D-деталь</button></div>':''}<svg viewBox="0 0 ${rw} ${rh}" preserveAspectRatio="xMidYMid meet" aria-label="${p.name}"><rect x="${x}" y="${y}" width="${rectW}" height="${rectH}" rx="3" fill="#e1e4e7" stroke="#6e757d" stroke-width="${large?2:1}"/>${edgeLines}<text x="${rw/2}" y="${Math.max(18,y-12)}" text-anchor="middle" class="drawing-dim">${p.length} × ${p.width} мм</text></svg><div class="part-name">${p.name}${qty}</div><div class="part-size">${p.length} × ${p.width} × ${p.thickness} мм</div><div class="part-edge">${edge}</div>${edgeControls}</div>`;
   }).join('');
-  host.querySelectorAll('[data-part-id]').forEach(card => card.addEventListener('click', () => {
-    selectedPartId=selectedPartId===card.dataset.partId?null:card.dataset.partId;
+  host.querySelectorAll('[data-part-id]').forEach(card => card.addEventListener('click', event => {
+    if(event.target.closest('[data-edge], [data-detail-view]')) return;
+    if (selectedPartId===card.dataset.partId) selectedPartId=null;
+    else selectedPartId=card.dataset.partId;
+    detailProjection='2d';
     renderPartsDrawing(result);
+    renderModel(result);
   }));
+  host.querySelectorAll('[data-detail-view]').forEach(button=>button.addEventListener('click',event=>{
+    event.stopPropagation();
+    detailProjection=button.dataset.detailView;
+    renderPartsDrawing(result);
+    renderModel(result);
+  }));
+  host.querySelectorAll('[data-edge]').forEach(input=>input.addEventListener('change',event=>{
+    event.stopPropagation();
+    const partId=input.closest('[data-part-id]').dataset.partId;
+    project.edgeOverrides=project.edgeOverrides||{};
+    project.edgeOverrides[partId]=project.edgeOverrides[partId]||{};
+    project.edgeOverrides[partId][input.dataset.edge]=input.checked;
+    recalculate();
+  }));
+  host.querySelectorAll('[data-edge]').forEach(input=>input.addEventListener('click',event=>event.stopPropagation()));
 }
 
 const canvas=$('#canvas');
 function resize(){if(!renderer||!canvas)return;const w=canvas.clientWidth||1,h=canvas.clientHeight||1;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();}
-function box(x,y,z,px,py,pz){const mesh=new THREE.Mesh(new THREE.BoxGeometry(x,y,z),new THREE.MeshStandardMaterial({color:0xd7dadd,roughness:.8}));mesh.position.set(px,py,pz);group.add(mesh);const lines=new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry),new THREE.LineBasicMaterial({color:0x6e757d}));lines.position.copy(mesh.position);group.add(lines);}
-function renderModel(r){if(!group||!camera)return;group.clear();if(!r.valid||r.stub)return;const p=project.parameters,s=Math.max(p.width,p.height,p.depth),bodyHeight=p.height-p.floorGap,x=p.width/2,y=bodyHeight/2,t=p.thickness;box(t,bodyHeight,p.depth,-x+t/2,y+p.floorGap,0);box(t,bodyHeight,p.depth,x-t/2,y+p.floorGap,0);box(p.width-2*t,t,p.depth,0,p.height-t/2,0);box(p.width-2*t,t,p.depth,0,p.floorGap+t/2,0);if(p.shelf){const shelfWidth=p.shelfRemovable?p.depth-2*p.edgeThickness:p.depth-p.edgeThickness,shelfLength=p.shelfRemovable?p.width-2*t-2*getTemplate(project.template).rules.removableShelfGap-2*p.edgeThickness:p.width-2*t,sy=p.shelfRemovable?p.floorGap+bodyHeight/2:(p.height+p.floorGap)/2;box(shelfLength,t,shelfWidth,0,sy,0);}if(p.doors>0){const gap=getTemplate(project.template).rules.doorGap,doorHeight=bodyHeight-2*gap,innerWidth=p.width-2*t,doorWidth=(innerWidth-2*gap-(p.doors-1)*gap)/p.doors,start=-innerWidth/2+gap+doorWidth/2;for(let i=0;i<p.doors;i++){const dx=start+i*(doorWidth+gap);box(doorWidth,doorHeight,Math.max(4,t/2),dx,p.floorGap+gap+doorHeight/2,p.depth/2+Math.max(2,t/4));}}camera.position.set(s*1.55,s*1.1,s*1.65);camera.lookAt(0,p.height/2,0);resize();}
-function init3D(){import('/vendor/three.module.js').then(module=>{try{THREE=module;scene=new THREE.Scene();scene.background=new THREE.Color(0xfafbfc);camera=new THREE.PerspectiveCamera(35,1,1,10000);renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));canvas.appendChild(renderer.domElement);scene.add(new THREE.HemisphereLight(0xffffff,0x7d8791,2));group=new THREE.Group();scene.add(group);window.addEventListener('resize',resize);for(const button of document.querySelectorAll('[data-view]'))button.addEventListener('click',()=>{const p=project.parameters,s=Math.max(p.width,p.height,p.depth);if(button.dataset.view==='front')camera.position.set(0,p.height/2,s*2.1);if(button.dataset.view==='side')camera.position.set(s*2.1,p.height/2,0);if(button.dataset.view==='top')camera.position.set(0,s*2.1,.001);if(button.dataset.view==='iso')camera.position.set(s*1.55,s*1.1,s*1.65);camera.lookAt(0,p.height/2,0);resize();});renderModel(result);animate();}catch(error){$('#modelStatus').textContent='3D недоступна — ниже показана схема деталей';console.error('Parametrix 3D initialization failed:',error);}}).catch(error=>{$('#modelStatus').textContent='3D недоступна — ниже показана схема деталей';console.error('Parametrix 3D module failed to load:',error);});}
+function boxInstance(instance){
+  const {size,position,rotation={x:0,y:0,z:0},partId}=instance;
+  const color=partId==='door'?0xc8cdd2:partId==='shelf'?0xdfe2e5:0xd7dadd;
+  const geometry=new THREE.BoxGeometry(size.x,size.y,size.z);
+  const mesh=new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({color,roughness:.8}));
+  mesh.position.set(position.x,position.y,position.z);
+  mesh.rotation.set(rotation.x||0,rotation.y||0,rotation.z||0);
+  group.add(mesh);
+  const edges=new THREE.EdgesGeometry(geometry);
+  const lines=new THREE.LineSegments(edges,new THREE.LineBasicMaterial({color:0x6e757d}));
+  lines.position.copy(mesh.position);
+  lines.rotation.copy(mesh.rotation);
+  group.add(lines);
+}
+function renderModel(r){
+  if(!group||!camera)return;
+  group.children.forEach(object=>{
+    object.geometry?.dispose();
+    if(Array.isArray(object.material)) object.material.forEach(material=>material.dispose());
+    else object.material?.dispose();
+  });
+  group.clear();
+  if(!r.valid||r.stub||!r.assembly?.instances?.length)return;
+  const p=project.parameters;
+  const detailMode=Boolean(selectedPartId && detailProjection==='3d');
+  let instances=r.assembly.instances;
+  if(detailMode){
+    const selectedInstance=instances.find(instance=>instance.partId===selectedPartId);
+    instances=selectedInstance?[{...selectedInstance,position:{x:0,y:0,z:0}}]:[];
+  }
+  for(const instance of instances) boxInstance(instance);
+  const selected=detailMode && instances[0];
+  const s=selected?Math.max(selected.size.x,selected.size.y,selected.size.z):Math.max(p.width,p.height,p.depth);
+  camera.position.set(s*1.55,s*1.1,s*1.65);
+  camera.lookAt(0,detailMode?0:p.height/2,0);
+  resize();
+}
+function init3D(){import('/vendor/three.module.js').then(module=>{try{THREE=module;scene=new THREE.Scene();scene.background=new THREE.Color(0xfafbfc);camera=new THREE.PerspectiveCamera(35,1,1,10000);renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));canvas.appendChild(renderer.domElement);scene.add(new THREE.HemisphereLight(0xffffff,0x7d8791,2));group=new THREE.Group();scene.add(group);window.addEventListener('resize',resize);for(const button of document.querySelectorAll('[data-view]'))button.addEventListener('click',()=>{const p=project.parameters,detailMode=Boolean(selectedPartId&&detailProjection==='3d'),instance=detailMode?result.assembly?.instances?.find(item=>item.partId===selectedPartId):null,s=instance?Math.max(instance.size.x,instance.size.y,instance.size.z):Math.max(p.width,p.height,p.depth),cy=detailMode?0:p.height/2;if(button.dataset.view==='front')camera.position.set(0,cy,s*2.1);if(button.dataset.view==='side')camera.position.set(s*2.1,cy,0);if(button.dataset.view==='top')camera.position.set(0,cy+s*2.1,.001);if(button.dataset.view==='iso')camera.position.set(s*1.55,cy+s*1.1,s*1.65);camera.lookAt(0,cy,0);resize();});renderModel(result);animate();}catch(error){$('#modelStatus').textContent='3D недоступна — ниже показана схема деталей';console.error('Parametrix 3D initialization failed:',error);}}).catch(error=>{$('#modelStatus').textContent='3D недоступна — ниже показана схема деталей';console.error('Parametrix 3D module failed to load:',error);});}
 function animate(){if(!renderer||!scene||!camera)return;requestAnimationFrame(animate);renderer.render(scene,camera);}
 renderInputs();syncTemplateRule();renderResult();init3D();
