@@ -84,12 +84,31 @@ function renderPartsDrawing(r) {
     const rectW=Math.min(maxRectW,maxRectH/ratio);
     const rectH=rectW*ratio;
     const x=(rw-rectW)/2,y=(rh-rectH)/2,qty=p.quantity>1?` × ${p.quantity}`:'',edge=p.edge?.length?`Кромка: ${p.edge.join(', ')}`:'Без кромки';
-    return `<button class="part-card ${large?'expanded':''}" data-part-id="${p.id}" type="button" aria-pressed="${large}"><svg viewBox="0 0 ${rw} ${rh}" preserveAspectRatio="xMidYMid meet" aria-label="${p.name}"><rect x="${x}" y="${y}" width="${rectW}" height="${rectH}" rx="3" fill="#e1e4e7" stroke="#6e757d" stroke-width="${large?2:1}"/><text x="${rw/2}" y="${Math.max(18,y-12)}" text-anchor="middle" class="drawing-dim">${p.length} × ${p.width} мм</text></svg><div class="part-name">${p.name}${qty}</div><div class="part-size">${p.length} × ${p.width} × ${p.thickness} мм</div><div class="part-edge">${edge}</div></button>`;
+    const edgeLines=[
+      {key:'back',x1:x,y1:y,x2:x+rectW,y2:y},
+      {key:'front',x1:x,y1:y+rectH,x2:x+rectW,y2:y+rectH},
+      {key:'left',x1:x,y1:y,x2:x,y2:y+rectH},
+      {key:'right',x1:x+rectW,y1:y,x2:x+rectW,y2:y+rectH}
+    ].filter(side=>p.edge?.includes(side.key)).map(side=>`<line x1="${side.x1}" y1="${side.y1}" x2="${side.x2}" y2="${side.y2}" stroke="#c46a16" stroke-width="${large?5:2}" stroke-linecap="round"/>`).join('');
+    const edgeControls=large?'<fieldset class="edge-controls"><legend>Кромка по сторонам детали</legend>'+[
+      ['back','Задний торец'],['front','Передний торец'],['left','Левый торец'],['right','Правый торец']
+    ].map(([key,label])=>`<label><input type="checkbox" data-edge="${key}" ${p.edge?.includes(key)?'checked':''}> ${label}</label>`).join('')+'</fieldset>':'';
+    return `<button class="part-card ${large?'expanded':''}" data-part-id="${p.id}" type="button" aria-pressed="${large}"><svg viewBox="0 0 ${rw} ${rh}" preserveAspectRatio="xMidYMid meet" aria-label="${p.name}"><rect x="${x}" y="${y}" width="${rectW}" height="${rectH}" rx="3" fill="#e1e4e7" stroke="#6e757d" stroke-width="${large?2:1}"/>${edgeLines}<text x="${rw/2}" y="${Math.max(18,y-12)}" text-anchor="middle" class="drawing-dim">${p.length} × ${p.width} мм</text></svg><div class="part-name">${p.name}${qty}</div><div class="part-size">${p.length} × ${p.width} × ${p.thickness} мм</div><div class="part-edge">${edge}</div>${edgeControls}</button>`;
   }).join('');
   host.querySelectorAll('[data-part-id]').forEach(card => card.addEventListener('click', () => {
-    selectedPartId=selectedPartId===card.dataset.partId?null:card.dataset.partId;
+    if (selectedPartId===card.dataset.partId) selectedPartId=null;
+    else selectedPartId=card.dataset.partId;
     renderPartsDrawing(result);
   }));
+  host.querySelectorAll('[data-edge]').forEach(input=>input.addEventListener('change',event=>{
+    event.stopPropagation();
+    const partId=input.closest('[data-part-id]').dataset.partId;
+    project.edgeOverrides=project.edgeOverrides||{};
+    project.edgeOverrides[partId]=project.edgeOverrides[partId]||{};
+    project.edgeOverrides[partId][input.dataset.edge]=input.checked;
+    recalculate();
+  }));
+  host.querySelectorAll('[data-edge]').forEach(input=>input.addEventListener('click',event=>event.stopPropagation()));
 }
 
 const canvas=$('#canvas');
