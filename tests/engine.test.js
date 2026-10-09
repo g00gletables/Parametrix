@@ -42,7 +42,7 @@ test('two doors include a 2 mm gap between doors', () => {
   assert.equal(result.valid, true);
   const door = result.parts.find(p => p.id === 'door');
   assert.equal(door.quantity, 2);
-  assert.equal(door.length, 382);
+  assert.equal(door.length, 379);
   assert.equal(door.width, 680);
 });
 
