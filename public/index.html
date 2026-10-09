@@ -27,15 +27,43 @@
       <label>Высота H, мм<input data-param="height" type="number" min="1"></label>
       <label>Глубина D, мм<input data-param="depth" type="number" min="1"></label>
       <label>Толщина T, мм<input data-param="thickness" type="number" min="1"></label>
-      <label>Зазор снизу C, мм<input data-param="floorGap" type="number" min="0" readonly></label>
+
+      <div class="subsection">
+        <div class="subsection-title">Двери</div>
+        <label>Количество дверей
+          <select data-param="doors">
+            <option value="0">Нет дверей</option>
+            <option value="1">1 дверь</option>
+            <option value="2">2 двери</option>
+            <option value="3">3 двери</option>
+            <option value="4">4 двери</option>
+          </select>
+        </label>
+        <div class="hint compact">Зазор между дверью и корпусом и между соседними дверями — 2 мм по правилу.</div>
+      </div>
+
+      <div class="subsection">
+        <div class="subsection-title">Кромка</div>
+        <label>Толщина кромки, мм<input data-param="edgeThickness" type="number" min="2" max="5" step="1"></label>
+        <div class="edge-grid">
+          <label class="check"><input data-edge="top" type="checkbox"> Верх</label>
+          <label class="check"><input data-edge="bottom" type="checkbox"> Низ</label>
+          <label class="check"><input data-edge="left" type="checkbox"> Лево</label>
+          <label class="check"><input data-edge="right" type="checkbox"> Право</label>
+        </div>
+        <div class="hint compact">Стороны кромления пока сохраняются в проекте; влияние кромки на карту раскроя уточним отдельным правилом.</div>
+      </div>
+
       <label class="check"><input data-param="shelf" type="checkbox"> Добавить полку</label>
-      <div class="hint">Вводятся только целевые параметры изделия. Технологические значения, такие как нижний зазор, задаются правилами шаблона.</div>
+      <div class="hint">Вводятся целевые параметры изделия. Технологические значения, которые оператор не настраивает, задаются правилами шаблона.</div>
       <button id="recalculate" class="primary">Пересчитать</button>
     </aside>
 
     <section class="viewer panel">
-      <div class="viewer-head"><div><div class="panel-title">3D-проекция</div><small id="modelStatus">Модель актуальна</small></div><div class="view-buttons"><button data-view="iso">3D</button><button data-view="front">Спереди</button><button data-view="side">Сбоку</button><button data-view="top">Сверху</button></div></div>
+      <div class="viewer-head"><div><div class="panel-title">Визуализация</div><small id="modelStatus">Модель актуальна</small></div><div class="view-buttons"><button data-view="iso">3D</button><button data-view="front">Спереди</button><button data-view="side">Сбоку</button><button data-view="top">Сверху</button></div></div>
       <div id="canvas"></div>
+      <div class="drawing-head">Схема деталей</div>
+      <div id="partsDrawing" class="parts-drawing"></div>
     </section>
 
     <aside class="panel right-panel">
