@@ -1,0 +1,62 @@
+// QA-скрипт: обходит граф ES-модулей приложения по HTTP и проверяет, что браузер
+// действительно сможет его загрузить. Запуск: npm start в другом терминале, затем
+// node scripts/check-runtime.mjs [http://localhost:3000]
+const BASE = process.argv[2] || 'http://localhost:3000';
+
+const seen = new Set();
+const problems = [];
+
+function moduleImports(source) {
+  const found = [];
+  const patterns = [
+    /import\s+[^'"]*?from\s*['"]([^'"]+)['"]/g,
+    /import\s*['"]([^'"]+)['"]/g,
+    /import\(\s*['"]([^'"]+)['"]\s*\)/g,
+    /export\s+[^'"]*?from\s*['"]([^'"]+)['"]/g
+  ];
+  for (const re of patterns) for (const m of source.matchAll(re)) found.push(m[1]);
+  return found;
+}
+
+async function walk(url, depth = 0) {
+  if (seen.has(url) || depth > 12) return;
+  seen.add(url);
+  const res = await fetch(url);
+  if (!res.ok) { problems.push(`${res.status} ${url}`); return; }
+  const body = await res.text();
+  if (!/javascript/.test(res.headers.get('content-type') || '')) return;
+  for (const spec of moduleImports(body)) {
+    if (/^(https?:)?\/\//.test(spec) || spec.startsWith('data:')) continue;
+    await walk(new URL(spec, url).href, depth + 1);
+  }
+}
+
+await walk(new URL('/app.js', BASE).href);
+
+const routes = ['/', '/styles.css', '/app.js', '/src/engine.js', '/src/license.js', '/vendor/three.module.js', '/vendor/three.core.js'];
+for (const route of routes) {
+  const res = await fetch(new URL(route, BASE));
+  if (!res.ok) problems.push(`${res.status} ${route}`);
+  await res.arrayBuffer();
+}
+
+// Модуль three должен раскрывать нужные экспорты.
+const three = await (await fetch(new URL('/vendor/three.module.js', BASE))).text();
+for (const name of ['WebGLRenderer', 'BoxGeometry', 'EdgesGeometry', 'PerspectiveCamera', 'Group', 'MeshStandardMaterial']) {
+  if (!new RegExp(`\\b${name}\\b`).test(three)) problems.push(`в three.module.js нет ${name}`);
+}
+
+const traversal = ['/%2e%2e/index.js', '/src/%2e%2e/index.js', '/vendor/%2e%2e/%2e%2e/package.json'];
+for (const route of traversal) {
+  const res = await fetch(new URL(route, BASE));
+  if (res.ok) problems.push(`обход каталога не заблокирован: ${route}`);
+}
+
+console.log(`Модулей в графе: ${seen.size}`);
+for (const url of [...seen].sort()) console.log('  ', url.replace(BASE, ''));
+if (problems.length) {
+  console.error('\nПроблемы:');
+  for (const p of problems) console.error('  ', p);
+  process.exit(1);
+}
+console.log('\nВсе маршруты и модули отдаются, обход каталога заблокирован.');

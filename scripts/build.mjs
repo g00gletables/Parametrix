@@ -15,6 +15,9 @@ await cp(join(projectRoot, 'public', 'styles.css'), join(dist, 'styles.css'));
 await cp(join(projectRoot, 'public', 'app.js'), join(dist, 'app.js'));
 await cp(join(projectRoot, 'src', 'engine.js'), join(dist, 'src', 'engine.js'));
 await cp(join(projectRoot, 'src', 'license.js'), join(dist, 'src', 'license.js'));
-await cp(join(projectRoot, 'node_modules', 'three', 'build', 'three.module.js'), join(dist, 'vendor', 'three.module.js'));
+// three.module.js импортирует ./three.core.js — без него модуль не загружается.
+for (const file of ['three.module.js', 'three.core.js']) {
+  await cp(join(projectRoot, 'node_modules', 'three', 'build', file), join(dist, 'vendor', file));
+}
 
 console.log('Parametrix build complete:', dist);

@@ -36,8 +36,9 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
     let file;
-    if (url.pathname === '/vendor/three.module.js') {
-      file = safePath(path.join(NODE_MODULES, 'three', 'build'), '/three.module.js');
+    if (url.pathname.startsWith('/vendor/')) {
+      // three.module.js импортирует ./three.core.js, поэтому отдаём всю папку сборки.
+      file = safePath(path.join(NODE_MODULES, 'three', 'build'), url.pathname.slice('/vendor'.length));
     } else if (url.pathname.startsWith('/src/')) {
       file = safePath(path.join(ROOT, 'src'), url.pathname.slice('/src'.length));
     } else if (url.pathname.startsWith('/node_modules/')) {
