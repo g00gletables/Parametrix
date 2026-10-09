@@ -204,3 +204,98 @@ test('EX-02: кавычки в значениях экранируются', () 
   result.parts[0].name = 'Боковина "левая"';
   assert.match(exportCsv(result).split('\r\n')[1], /"Боковина ""левая"""/);
 });
+
+const instanceById = (result, id) => result.assembly.instances.find(i => i.id === id);
+const totalQuantity = result => result.parts.reduce((sum, p) => sum + p.quantity, 0);
+
+test('AS-01: контракт системы координат сборки', () => {
+  const cs = calculate(project()).assembly.coordinateSystem;
+  assert.equal(cs.units, 'mm');
+  assert.deepEqual(cs.axes, { x: 'width', y: 'height', z: 'depth' });
+  assert.equal(cs.positionReference, 'center');
+});
+
+test('AS-02: позиции и размеры корпуса тумбы 800×700×450 при T=16', () => {
+  const r = calculate(project());
+  assert.equal(r.assembly.instances.length, 4);
+  assert.deepEqual(instanceById(r, 'side-left-1').position, { x: -392, y: 358, z: 0 });
+  assert.deepEqual(instanceById(r, 'side-left-1').size, { x: 16, y: 684, z: 450 });
+  assert.deepEqual(instanceById(r, 'side-right-1').position, { x: 392, y: 358, z: 0 });
+  assert.deepEqual(instanceById(r, 'top-1').position, { x: 0, y: 692, z: 0 });
+  assert.deepEqual(instanceById(r, 'top-1').size, { x: 768, y: 16, z: 450 });
+  assert.deepEqual(instanceById(r, 'bottom-1').position, { x: 0, y: 24, z: 0 });
+  for (const i of r.assembly.instances) assert.deepEqual(i.rotation, { x: 0, y: 0, z: 0 });
+});
+
+test('AS-03: сборка не выходит за внешний габарит и стоит на зазоре от пола', () => {
+  for (const overrides of [{}, { doors: 2 }, { shelf: true }, { depth: 600, thickness: 22 }]) {
+    const r = calculate(project(overrides));
+    const box = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
+    for (const i of r.assembly.instances) {
+      box.minX = Math.min(box.minX, i.position.x - i.size.x / 2);
+      box.maxX = Math.max(box.maxX, i.position.x + i.size.x / 2);
+      box.minY = Math.min(box.minY, i.position.y - i.size.y / 2);
+      box.maxY = Math.max(box.maxY, i.position.y + i.size.y / 2);
+    }
+    assert.equal(box.maxX - box.minX, r.bounds.width, JSON.stringify(overrides));
+    assert.equal(box.maxY, r.bounds.height, JSON.stringify(overrides));
+    assert.equal(box.minY, r.rules.floorGap, JSON.stringify(overrides));
+  }
+});
+
+test('AS-04: две двери дают два отдельных экземпляра одной детали', () => {
+  const r = calculate(project({ doors: 2 }));
+  const doors = r.assembly.instances.filter(i => i.partId === 'door');
+  assert.equal(doors.length, 2);
+  assert.notEqual(doors[0].id, doors[1].id);
+  assert.equal(doors[0].position.x, -191.5);
+  assert.equal(doors[1].position.x, 191.5);
+  for (const d of doors) {
+    assert.deepEqual(d.size, { x: 381, y: 680, z: 16 });
+    assert.equal(d.thicknessAxis, 'z');
+    assert.equal(d.position.z, 233, 'дверь навешивается перед корпусом');
+  }
+  assert.equal(instanceById(calculate(project({ doors: 1 })), 'door-1').position.x, 0);
+});
+
+test('AS-05: полка появляется в сборке только по параметру', () => {
+  assert.equal(instanceById(calculate(project()), 'shelf-1'), undefined);
+  const fixed = instanceById(calculate(project({ shelf: true })), 'shelf-1');
+  assert.deepEqual(fixed.size, { x: 768, y: 16, z: 450 });
+  const loose = instanceById(calculate(project({ shelf: true, shelfRemovable: true })), 'shelf-1');
+  assert.deepEqual(loose.size, { x: 764, y: 16, z: 450 }, 'съёмная полка имеет боковой зазор 2 мм');
+  assert.equal(loose.shelfRemovable, true);
+});
+
+test('AS-06: каждый экземпляр ссылается на деталь спецификации', () => {
+  for (const overrides of [{}, { doors: 2 }, { shelf: true }, { doors: 1, shelf: true, shelfRemovable: true }]) {
+    const r = calculate(project(overrides));
+    const partIds = new Set(r.parts.map(p => p.id));
+    for (const i of r.assembly.instances) assert.ok(partIds.has(i.partId), `${i.id} → ${i.partId}`);
+    assert.equal(r.assembly.instances.length, totalQuantity(r), JSON.stringify(overrides));
+    for (const i of r.assembly.instances) {
+      for (const axis of ['x', 'y', 'z']) assert.ok(i.size[axis] > 0, `${i.id}.${axis}`);
+    }
+  }
+});
+
+test('AS-07: ось толщины определяется по ориентации детали', () => {
+  const r = calculate(project({ doors: 2, shelf: true }));
+  assert.equal(instanceById(r, 'side-left-1').thicknessAxis, 'x');
+  assert.equal(instanceById(r, 'top-1').thicknessAxis, 'y');
+  assert.equal(instanceById(r, 'shelf-1').thicknessAxis, 'y');
+  assert.equal(instanceById(r, 'door-1').thicknessAxis, 'z');
+});
+
+test('AS-08: ошибочный расчёт и заглушка отдают пустую сборку, а не undefined', () => {
+  for (const r of [calculate(project({ width: 0 })), calculate(project({}, 'wardrobe'))]) {
+    assert.equal(r.assembly.instances.length, 0);
+    assert.equal(r.assembly.coordinateSystem.units, 'mm');
+  }
+});
+
+test('AS-09: нулевой напольный зазор всё равно задаётся правилом и виден в сборке', () => {
+  const r = calculate(project({ floorGap: 0 }));
+  assert.equal(instanceById(r, 'bottom-1').position.y, 24);
+  assert.equal(calculate(project()).assembly.instances.length, r.assembly.instances.length);
+});

@@ -42,6 +42,64 @@ function part(id, name, quantity, length, width, thickness, trace, extra = {}) {
   return { id, name, quantity, length, width, thickness, material:'ЛДСП', edge:[], note:'', trace, ...extra };
 }
 
+const AXES = ['x', 'y', 'z'];
+const SIDE_BY_DIRECTION = { '+x':'right', '-x':'left', '+y':'top', '-y':'bottom', '+z':'front', '-z':'back' };
+
+// Экземпляр сборки задаётся занимаемым объёмом (min/max) в миллиметрах.
+// Начало координат — центр основания изделия на уровне пола: X = ширина, Y = высота, Z = глубина.
+function instance(id, partId, name, min, max, extra = {}) {
+  return { id, partId, name, min:{ x:min[0], y:min[1], z:min[2] }, max:{ x:max[0], y:max[1], z:max[2] }, ...extra };
+}
+
+function buildInstances(p, template, g) {
+  const halfW = p.width / 2, halfD = p.depth / 2, T = p.thickness, C = p.floorGap, H = p.height;
+  const innerHalf = g.innerWidth / 2;
+  const list = [
+    instance('side-left-1', 'side-left', 'Боковина левая', [-halfW, C, -halfD], [-halfW + T, C + g.bodyHeight, halfD]),
+    instance('side-right-1', 'side-right', 'Боковина правая', [halfW - T, C, -halfD], [halfW, C + g.bodyHeight, halfD]),
+    instance('top-1', 'top', 'Верх', [-innerHalf, H - T, -halfD], [innerHalf, H, halfD]),
+    instance('bottom-1', 'bottom', 'Дно', [-innerHalf, C, -halfD], [innerHalf, C + T, halfD])
+  ];
+  if (p.shelf) {
+    const gap = p.shelfRemovable ? template.rules.removableShelfGap : 0;
+    const y0 = C + g.bodyHeight / 2 - T / 2;
+    list.push(instance('shelf-1', 'shelf', p.shelfRemovable ? 'Полка съёмная' : 'Полка',
+      [-innerHalf + gap, y0, -halfD], [innerHalf - gap, y0 + T, halfD], { shelfRemovable: p.shelfRemovable }));
+  }
+  if (p.doors > 0) {
+    const gap = template.rules.doorGap;
+    const doorHeight = g.bodyHeight - 2 * gap;
+    const doorWidth = (g.innerWidth - 2 * gap - (p.doors - 1) * gap) / p.doors;
+    for (let i = 0; i < p.doors; i++) {
+      const x0 = -innerHalf + gap + i * (doorWidth + gap);
+      list.push(instance(`door-${i + 1}`, 'door', 'Дверь',
+        [x0, C + gap, halfD], [x0 + doorWidth, C + gap + doorHeight, halfD + T], { occurrence: i + 1 }));
+    }
+  }
+  return list;
+}
+
+const ASSEMBLY_COORDINATES = {
+  units: 'mm',
+  axes: { x: 'width', y: 'height', z: 'depth' },
+  origin: 'центр основания изделия на уровне пола',
+  positionReference: 'center'
+};
+const emptyAssembly = () => ({ coordinateSystem: ASSEMBLY_COORDINATES, instances: [] });
+
+function toAssembly(instances) {
+  return {
+    coordinateSystem: ASSEMBLY_COORDINATES,
+    instances: instances.map(({ min, max, ...rest }) => {
+      const size = { x: max.x - min.x, y: max.y - min.y, z: max.z - min.z };
+      const position = { x: (min.x + max.x) / 2, y: (min.y + max.y) / 2, z: (min.z + max.z) / 2 };
+      const thicknessAxis = AXES.reduce((acc, axis) => (size[axis] < size[acc] ? axis : acc), 'x');
+      return { ...rest, position, size, rotation: { x: 0, y: 0, z: 0 }, thicknessAxis };
+    })
+  };
+}
+
+
 export function calculate(project) {
   const template = getTemplate(project.template);
   const p = { ...project.parameters };
@@ -52,13 +110,13 @@ export function calculate(project) {
   if (template.status === 'stub') return {
     valid:false, stub:true, schemaVersion:SCHEMA_VERSION, rulesVersion:RULES_VERSION,
     template:template.id, templateName:template.name,
-    bounds:{ width:p.width, height:p.height, depth:p.depth }, parts:[],
+    bounds:{ width:p.width, height:p.height, depth:p.depth }, parts:[], assembly:emptyAssembly(),
     warnings:[{level:'warning',code:'TEMPLATE_STUB',message:`Шаблон «${template.name}» пока является заглушкой.`}],
     trace:[{id:'TEMPLATE-STUB',target:template.name,formula:'—',explanation:'Для этого типа изделия расчётные правила ещё не подключены.'}]
   };
 
   const validation = validateInput(p);
-  if (validation.errors.length) return { valid:false, schemaVersion:SCHEMA_VERSION, rulesVersion:RULES_VERSION, template:template.id, templateName:template.name, parts:[], warnings:[...validation.errors,...validation.warnings], trace:[] };
+  if (validation.errors.length) return { valid:false, schemaVersion:SCHEMA_VERSION, rulesVersion:RULES_VERSION, template:template.id, templateName:template.name, parts:[], assembly:emptyAssembly(), warnings:[...validation.errors,...validation.warnings], trace:[] };
 
   const bodyHeight = p.height - p.floorGap;
   const innerWidth = p.width - 2*p.thickness;
@@ -82,7 +140,7 @@ export function calculate(project) {
       const shelfWidth = p.depth - 2*p.edgeThickness;
       if (shelfLength <= 0 || shelfWidth <= 0) {
         validation.errors.push({level:'error',code:'SHELF_DOES_NOT_FIT',parameter:'shelf',message:'Съёмная полка не помещается при заданных размерах.'});
-        return {valid:false,schemaVersion:SCHEMA_VERSION,rulesVersion:RULES_VERSION,template:template.id,templateName:template.name,parts:[],warnings:[...validation.errors,...validation.warnings],trace};
+        return {valid:false,schemaVersion:SCHEMA_VERSION,rulesVersion:RULES_VERSION,template:template.id,templateName:template.name,parts:[],assembly:emptyAssembly(),warnings:[...validation.errors,...validation.warnings],trace};
       }
       trace.push({id:'R-008',target:'removableShelf',formula:'W − 2T − 2G − 2E; D − 2E',inputs:{W:p.width,T:p.thickness,G:gap,D:p.depth,E:p.edgeThickness},result:`${shelfLength} × ${shelfWidth}`,explanation:`Съёмная полка имеет кромку со всех четырёх сторон и дополнительный боковой зазор ${gap} мм с каждой стороны. Размер уменьшается также на толщину кромки по соответствующим сторонам.`});
       parts.push(part('shelf','Полка съёмная',1,shelfLength,shelfWidth,p.thickness,['R-003','R-008'],{edge:['left','right','front','back'],shelfRemovable:true,shelfGap:gap}));
@@ -99,7 +157,7 @@ export function calculate(project) {
     const doorWidth = (innerWidth - 2*gap - (p.doors-1)*gap) / p.doors;
     if (doorHeight <= 0 || doorWidth <= 0) {
       validation.errors.push({level:'error',code:'DOORS_DO_NOT_FIT',parameter:'doors',message:'Двери не помещаются в проём при заданных размерах.'});
-      return {valid:false,schemaVersion:SCHEMA_VERSION,rulesVersion:RULES_VERSION,template:template.id,templateName:template.name,parts:[],warnings:[...validation.errors,...validation.warnings],trace};
+      return {valid:false,schemaVersion:SCHEMA_VERSION,rulesVersion:RULES_VERSION,template:template.id,templateName:template.name,parts:[],assembly:emptyAssembly(),warnings:[...validation.errors,...validation.warnings],trace};
     }
     trace.push({id:'R-005',target:'doorGap',formula:'правило = 2 мм',inputs:{},result:gap,explanation:'Между дверью и корпусом, а также между двумя дверями оставляется зазор 2 мм.'});
     trace.push({id:'R-006',target:'doorSize',formula:'(W − 2T − 2G − (N − 1)G) / N × (H − C − 2G)',inputs:{W:p.width,T:p.thickness,G:gap,N:p.doors,H:p.height,C:p.floorGap},result:`${doorWidth} × ${doorHeight}`,explanation:`Размер каждой двери рассчитывается по проёму и обязательным зазорам. Кромка автоматически назначается по всем четырём торцам.`});
@@ -107,7 +165,9 @@ export function calculate(project) {
   }
 
   trace.push({id:'R-007',target:'edgeRules',formula:'по взаимному расположению деталей',inputs:{},result:'автоматически',explanation:'Кромка определяется для каждой детали отдельно: по назначению детали и по тому, закрывается ли её торец сопрягаемой плоскостью.'});
-  return {valid:true,schemaVersion:SCHEMA_VERSION,rulesVersion:RULES_VERSION,template:template.id,templateName:template.name,bounds:{width:p.width,height:p.height,depth:p.depth},bodyHeight,parts,warnings:validation.warnings,trace,rules:{floorGap:p.floorGap,floorGapRule:'R-001',doorGap:template.rules.doorGap,removableShelfGap:template.rules.removableShelfGap,edgeThickness:p.edgeThickness}};
+  const instances = buildInstances(p, template, { bodyHeight, innerWidth });
+  trace.push({id:'R-009',target:'assembly',formula:'единая система координат, мм',inputs:{W:p.width,H:p.height,D:p.depth,T:p.thickness,C:p.floorGap},result:`${instances.length} экз.`,explanation:`Положение каждой детали задано в общей системе координат: X — ширина, Y — высота, Z — глубина, начало — центр основания на уровне пола. Координаты указывают центр детали. Экземпляров: ${instances.length}.`});
+  return {valid:true,schemaVersion:SCHEMA_VERSION,rulesVersion:RULES_VERSION,template:template.id,templateName:template.name,bounds:{width:p.width,height:p.height,depth:p.depth},bodyHeight,parts,warnings:validation.warnings,trace,rules:{floorGap:p.floorGap,floorGapRule:'R-001',doorGap:template.rules.doorGap,removableShelfGap:template.rules.removableShelfGap,edgeThickness:p.edgeThickness},assembly:toAssembly(instances)};
 }
 
 export function exportCsv(result) {
