@@ -117,7 +117,7 @@ test('DR-03: больше двух дверей отклоняется', () => {
 });
 
 test('SH-01: стационарная полка — боковые торцы закрыты боковинами, передний и задний открыты', () => {
-  const r = calculate(project({ shelf: true, shelfRemovable: false }));
+  const r = calculate(project({ shelfCount: 1, shelfRemovable: false }));
   const shelf = partById(r, 'shelf');
   assert.equal(r.valid, true);
   assert.equal(shelf.length, 768, 'по ширине полка стоит вплотную к боковинам, кромки нет');
@@ -130,7 +130,7 @@ test('SH-01: стационарная полка — боковые торцы �
 });
 
 test('SH-02: съёмная полка — кромка по четырём сторонам и боковой зазор', () => {
-  const r = calculate(project({ shelf: true, shelfRemovable: true }));
+  const r = calculate(project({ shelfCount: 1, shelfRemovable: true }));
   const shelf = partById(r, 'shelf');
   assert.equal(shelf.length, 760); // 768 − 2·2 − 2·2
   assert.equal(shelf.width, 446);  // 450 − 2·2
@@ -202,7 +202,7 @@ test('TP-02: неизвестный шаблон откатывается к б�
 });
 
 test('EX-01: CSV содержит заголовок и по строке на каждую позицию', () => {
-  const result = calculate(project({ doors: 2, shelf: true }));
+  const result = calculate(project({ doors: 2, shelfCount: 1 }));
   const lines = exportCsv(result).split('\r\n');
   assert.equal(lines.length, result.parts.length + 1);
   assert.match(lines[0], /^"ID детали";"Название"/);
@@ -238,7 +238,7 @@ test('AS-02: позиции и размеры корпуса тумбы 800×700
 });
 
 test('AS-03: сборка не выходит за внешний габарит и стоит на зазоре от пола', () => {
-  for (const overrides of [{}, { doors: 2 }, { shelf: true }, { depth: 600, thickness: 22 }]) {
+  for (const overrides of [{}, { doors: 2 }, { shelfCount: 1 }, { depth: 600, thickness: 22 }]) {
     const r = calculate(project(overrides));
     const box = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
     for (const i of r.assembly.instances) {
@@ -270,15 +270,15 @@ test('AS-04: две двери дают два отдельных экземпл
 
 test('AS-05: полка появляется в сборке только по параметру', () => {
   assert.equal(instanceById(calculate(project()), 'shelf-1'), undefined);
-  const fixed = instanceById(calculate(project({ shelf: true })), 'shelf-1');
+  const fixed = instanceById(calculate(project({ shelfCount: 1 })), 'shelf-1');
   assert.deepEqual(fixed.size, { x: 768, y: 16, z: 450 });
-  const loose = instanceById(calculate(project({ shelf: true, shelfRemovable: true })), 'shelf-1');
+  const loose = instanceById(calculate(project({ shelfCount: 1, shelfRemovable: true })), 'shelf-1');
   assert.deepEqual(loose.size, { x: 764, y: 16, z: 450 }, 'съёмная полка имеет боковой зазор 2 мм');
   assert.equal(loose.shelfRemovable, true);
 });
 
 test('AS-06: каждый экземпляр ссылается на деталь спецификации', () => {
-  for (const overrides of [{}, { doors: 2 }, { shelf: true }, { doors: 1, shelf: true, shelfRemovable: true }]) {
+  for (const overrides of [{}, { doors: 2 }, { shelfCount: 1 }, { doors: 1, shelfCount: 1, shelfRemovable: true }]) {
     const r = calculate(project(overrides));
     const partIds = new Set(r.parts.map(p => p.id));
     for (const i of r.assembly.instances) assert.ok(partIds.has(i.partId), `${i.id} → ${i.partId}`);
@@ -290,7 +290,7 @@ test('AS-06: каждый экземпляр ссылается на детал�
 });
 
 test('AS-07: ось толщины определяется по ориентации детали', () => {
-  const r = calculate(project({ doors: 2, shelf: true }));
+  const r = calculate(project({ doors: 2, shelfCount: 1 }));
   assert.equal(instanceById(r, 'side-left-1').thicknessAxis, 'x');
   assert.equal(instanceById(r, 'top-1').thicknessAxis, 'y');
   assert.equal(instanceById(r, 'shelf-1').thicknessAxis, 'y');
@@ -311,10 +311,10 @@ test('AS-09: нулевой напольный зазор всё равно за
 });
 
 const EDGE_VARIANTS = [
-  {}, { doors: 1 }, { doors: 2 }, { shelf: true },
-  { shelf: true, shelfRemovable: true }, { doors: 2, shelf: true, shelfRemovable: true },
+  {}, { doors: 1 }, { doors: 2 }, { shelfCount: 1 },
+  { shelfCount: 1, shelfRemovable: true }, { doors: 2, shelfCount: 1, shelfRemovable: true },
   { width: 1200, height: 900, depth: 600, thickness: 18, edgeThickness: 3 },
-  { doors: 1, shelf: true, edgeThickness: 5, thickness: 25, depth: 300 }
+  { doors: 1, shelfCount: 1, edgeThickness: 5, thickness: 25, depth: 300 }
 ];
 
 test('EB-01: у каждой кромлющейся стороны есть обоснование', () => {
@@ -377,7 +377,7 @@ test('EB-02: толщина кромки меняет только раскро�
 });
 
 test('EB-03: закрытый торец становится открытым, когда соседняя деталь исчезает', () => {
-  const withShelf = partById(calculate(project({ shelf: true })), 'top');
+  const withShelf = partById(calculate(project({ shelfCount: 1 })), 'top');
   const withoutShelf = partById(calculate(project()), 'top');
   assert.deepEqual(withShelf.edge, ['front', 'back']);
   assert.deepEqual(withoutShelf.edge, ['front', 'back']);
@@ -388,7 +388,7 @@ test('EB-03: закрытый торец становится открытым, 
 });
 
 test('EB-04: дверь стоит перед корпусом и поэтому кромится по четырём сторонам', () => {
-  const r = calculate(project({ doors: 1, shelf: true }));
+  const r = calculate(project({ doors: 1, shelfCount: 1 }));
   const door = partById(r, 'door');
   assert.deepEqual(door.edge, ['left', 'right', 'top', 'bottom']);
   // Полка за дверью всё равно открыта: двери перекрывают её торец не полностью.
@@ -494,4 +494,80 @@ test('OV-09: в трассировке видно, что именно изме�
   assert.equal(entry.result, '1 правок');
   assert.match(entry.explanation, /Верх: left/);
   assert.match(entry.explanation, /R-007/);
+});
+
+test('SH-04: старый проект с булевым shelf понимается как одна полка', () => {
+  const legacy = project();
+  delete legacy.parameters.shelfCount;
+  legacy.parameters.shelf = true;
+  const r = calculate(legacy);
+  assert.equal(partById(r, 'shelf').quantity, 1);
+  assert.equal(r.rules.shelfCount, 1);
+});
+
+test('SH-05: полки распределяются равномерно внутри разрешённой зоны', () => {
+  const r = calculate(project({ shelfCount: 3 }));
+  const shelves = r.assembly.instances.filter(i => i.partId === 'shelf');
+  assert.equal(shelves.length, 3);
+  assert.equal(partById(r, 'shelf').quantity, 3);
+  const ys = shelves.map(s => s.position.y);
+  const gaps = [ys[1] - ys[0], ys[2] - ys[1]];
+  assert.ok(Math.abs(gaps[0] - gaps[1]) < 1e-9, 'шаг между полками одинаковый');
+  // Правило R-012: не ближе 100 мм к низу и 150 мм к верху корпуса.
+  assert.ok(ys[0] - 8 >= 16 + 100, `нижняя полка слишком низко: ${ys[0]}`);
+  assert.ok(ys[2] + 8 <= 700 - 150, `верхняя полка слишком высоко: ${ys[2]}`);
+});
+
+test('SH-06: количество полок ограничено и проверяется', () => {
+  assert.equal(calculate(project({ shelfCount: 4 })).valid, false);
+  assert.ok(calculate(project({ shelfCount: 4 })).warnings.some(w => w.code === 'INVALID_SHELF_COUNT'));
+  assert.equal(calculate(project({ shelfCount: 1.5 })).valid, false);
+  const tight = calculate(project({ height: 250, shelfCount: 3 }));
+  assert.equal(tight.valid, false);
+  assert.ok(tight.warnings.some(w => w.code === 'SHELVES_DO_NOT_FIT'));
+});
+
+test('BP-01: задняя стенка из того же материала закрывает задние торцы', () => {
+  const r = calculate(project({ backPanel: 'body' }));
+  const back = partById(r, 'back');
+  assert.equal(r.valid, true);
+  assert.equal(back.material, 'ЛДСП');
+  assert.deepEqual(back.edge, ['left', 'right', 'top', 'bottom']);
+  assert.equal(back.length, 796); // 800 − 2·2 мм кромки
+  assert.equal(back.width, 680);  // 684 − 2·2 мм кромки
+  assert.equal(back.thickness, 16);
+  for (const id of ['side-left', 'side-right', 'top', 'bottom']) {
+    const p = partById(r, id);
+    assert.ok(!p.edge.includes('back'), `${id}: задний торец должен быть закрыт стенкой`);
+    assert.ok(p.calculatedEdge.includes('back') === false);
+  }
+});
+
+test('BP-02: оргалит тоньше и укорачивает корпусные детали на свою толщину', () => {
+  const r = calculate(project({ backPanel: 'hardboard' }));
+  const back = partById(r, 'back');
+  assert.equal(back.material, 'Оргалит');
+  assert.equal(back.thickness, 5);
+  assert.equal(partById(r, 'top').width, 443); // 450 − 5 − 2 мм кромки спереди
+  assert.equal(partById(r, 'top').edge.join(','), 'front');
+  assert.equal(r.assembly.instances.find(i => i.id === 'top-1').size.z, 445);
+});
+
+test('BP-03: внешние габариты сохраняются и без стенки, и с ней', () => {
+  for (const backPanel of ['none', 'body', 'hardboard']) {
+    const r = calculate(project({ backPanel }));
+    let maxZ = -Infinity, minZ = Infinity;
+    for (const i of r.assembly.instances) {
+      minZ = Math.min(minZ, i.position.z - i.size.z / 2);
+      maxZ = Math.max(maxZ, i.position.z + i.size.z / 2);
+    }
+    assert.equal(maxZ - minZ, r.bounds.depth + (r.parts.some(p => p.id === 'door') ? 16 : 0), backPanel);
+  }
+});
+
+test('BP-04: неизвестный материал и слишком толстая стенка отклоняются', () => {
+  assert.equal(calculate(project({ backPanel: 'стекло' })).valid, false);
+  const r = calculate(project({ depth: 10, backPanel: 'body' }));
+  assert.equal(r.valid, false);
+  assert.ok(r.warnings.some(w => w.code === 'BACK_PANEL_TOO_THICK'));
 });

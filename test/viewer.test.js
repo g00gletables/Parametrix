@@ -12,7 +12,7 @@ const panels = scene => scene.items.filter(i => i.kind === 'panel');
 const bands = scene => scene.items.filter(i => i.kind === 'edge');
 
 test('VS-01: на каждый экземпляр сборки приходится ровно одна панель', () => {
-  for (const overrides of [{}, { doors: 2 }, { shelf: true, shelfRemovable: true }]) {
+  for (const overrides of [{}, { doors: 2 }, { shelfCount: 1, shelfRemovable: true }]) {
     const r = calculate(project(overrides));
     const scene = buildScene(r, { showEdgeBand: false });
     assert.equal(panels(scene).length, r.assembly.instances.length);
@@ -25,7 +25,7 @@ test('VS-01: на каждый экземпляр сборки приходит�
 });
 
 test('VS-02: полосы кромки появляются только на открытых торцах', () => {
-  const r = calculate(project({ doors: 1, shelf: true }));
+  const r = calculate(project({ doors: 1, shelfCount: 1 }));
   const scene = buildScene(r, { showEdgeBand: true });
   const expected = r.parts.reduce((sum, p) => sum + p.edges.filter(e => !e.closed).length, 0);
   assert.equal(bands(scene).length, expected);
@@ -33,7 +33,7 @@ test('VS-02: полосы кромки появляются только на о
 });
 
 test('VS-03: полоса кромки лежит внутри объёма детали и равна толщине кромки', () => {
-  for (const overrides of [{}, { doors: 2, shelf: true, shelfRemovable: true }, { edgeThickness: 5 }]) {
+  for (const overrides of [{}, { doors: 2, shelfCount: 1, shelfRemovable: true }, { edgeThickness: 5 }]) {
     const r = calculate(project(overrides));
     const E = r.rules.edgeThickness;
     const scene = buildScene(r, { showEdgeBand: true });

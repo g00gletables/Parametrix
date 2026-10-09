@@ -56,7 +56,10 @@ function readInputs() {
     const key = input.dataset.param;
     if (key === 'template') return;
     if (input.type === 'checkbox') project.parameters[key] = input.checked;
-    else if (input.tagName === 'SELECT') project.parameters[key] = input.value === 'true' ? true : input.value === 'false' ? false : Number(input.value);
+    else if (input.tagName === 'SELECT') {
+      const value = input.value;
+      project.parameters[key] = value === 'true' ? true : value === 'false' ? false : (value !== '' && Number.isFinite(Number(value)) ? Number(value) : value);
+    }
     else project.parameters[key] = Number(input.value);
   });
   recalculate();
@@ -80,7 +83,9 @@ $('#recalculate').addEventListener('click', readInputs);
 $('#newProject').addEventListener('click', () => { project = structuredClone(DEFAULT_PROJECT); project.id = crypto.randomUUID(); project.edgeOverrides = {}; selectedPartId = null; renderInputs(); recalculate(); });
 $('#saveProject').addEventListener('click', () => { const blob = new Blob([JSON.stringify(project,null,2)], {type:'application/json'}); const a = Object.assign(document.createElement('a'), {href:URL.createObjectURL(blob),download:`${project.name.replace(/[^\p{L}\p{N}_-]+/gu,'_')}.json`}); a.click(); URL.revokeObjectURL(a.href); });
 $('#loadProject').addEventListener('click', () => $('#fileInput').click());
-$('#fileInput').addEventListener('change', async e => { const file=e.target.files[0]; if(!file)return; try { const loaded=JSON.parse(await file.text()); if(!loaded.parameters || !PRODUCT_TEMPLATES[loaded.template]) throw new Error('Неподдерживаемый формат проекта'); project={...DEFAULT_PROJECT,...loaded,parameters:{...DEFAULT_PROJECT.parameters,...loaded.parameters},edgeOverrides:{...(loaded.edgeOverrides||{})}}; renderInputs(); recalculate(); } catch(error) { alert(`Не удалось открыть проект: ${error.message}`); } e.target.value=''; });
+$('#fileInput').addEventListener('change', async e => { const file=e.target.files[0]; if(!file)return; try { const loaded=JSON.parse(await file.text()); if(!loaded.parameters || !PRODUCT_TEMPLATES[loaded.template]) throw new Error('Неподдерживаемый формат проекта'); project={...DEFAULT_PROJECT,...loaded,parameters:{...DEFAULT_PROJECT.parameters,...loaded.parameters},edgeOverrides:{...(loaded.edgeOverrides||{})}};
+    if (!Number.isFinite(project.parameters.shelfCount)) project.parameters.shelfCount = project.parameters.shelf ? 1 : 0;
+    delete project.parameters.shelf; renderInputs(); recalculate(); } catch(error) { alert(`Не удалось открыть проект: ${error.message}`); } e.target.value=''; });
 $('#exportCsv').addEventListener('click', () => { if(!result.valid)return alert('Экспорт заблокирован: сначала исправьте ошибки расчёта.'); const blob=new Blob(['\ufeff'+exportCsv(result)],{type:'text/csv;charset=utf-8'}); const a=Object.assign(document.createElement('a'),{href:URL.createObjectURL(blob),download:'specification.csv'}); a.click(); URL.revokeObjectURL(a.href); });
 
 function renderPartsDrawing(r) {

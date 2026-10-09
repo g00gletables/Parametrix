@@ -105,4 +105,40 @@ await test('UI-07: спецификация и CSV отражают ручные
   assert.match(row, /"682";"446";"16";"ЛДСП";"top, front, back"/);
 });
 
+await test('UI-08: количество полок применяется сразу', () => {
+  assert.equal(rowOf('Полка'), undefined, 'по умолчанию полок нет');
+  const select = window.document.querySelector('[data-param="shelfCount"]');
+  select.value = '3';
+  select.dispatchEvent(new window.Event('change', { bubbles: true }));
+  assert.equal(rowOf('Полка').cells[1].textContent, '3');
+  assert.equal(sizeOf('Полка'), '868 × 446', 'ширина в этом сценарии уже 900 мм');
+});
+
+await test('UI-09: задняя стенка появляется в спецификации и снимает кромку с задних торцов', () => {
+  const select = window.document.querySelector('[data-param="backPanel"]');
+  select.value = 'hardboard';
+  select.dispatchEvent(new window.Event('change', { bubbles: true }));
+  assert.equal(rowOf('Задняя стенка (оргалит)').cells[4].textContent, 'Оргалит');
+  assert.equal(sizeOf('Задняя стенка (оргалит)'), '896 × 680');
+  const backBox = boxOf('Боковина левая', 'back');
+  assert.equal(backBox.checked, false, 'задний торец закрыт стенкой — кромка снята автоматически');
+  assert.equal(backBox.disabled, false, 'оператор по-прежнему может вернуть её вручную');
+  assert.equal(sizeOf('Верх'), '868 × 443');
+});
+
+await test('UI-10: строковые значения select не превращаются в NaN', async () => {
+  const save = window.document.querySelector('#saveProject');
+  let payload = null;
+  globalThis.Blob = class { constructor(parts) { payload = parts[0]; } };
+  globalThis.URL.createObjectURL = () => 'blob:stub';
+  globalThis.URL.revokeObjectURL = () => {};
+  window.HTMLAnchorElement.prototype.click = function () {};
+  save.dispatchEvent(new window.Event('click', { bubbles: true }));
+  const saved = JSON.parse(payload);
+  assert.equal(saved.parameters.backPanel, 'hardboard');
+  assert.equal(saved.parameters.shelfCount, 3);
+  assert.equal(saved.parameters.width, 900);
+  assert.deepEqual(saved.edgeOverrides, { 'side-left': { bottom: false } });
+});
+
 assert.equal(typeof app, 'object');

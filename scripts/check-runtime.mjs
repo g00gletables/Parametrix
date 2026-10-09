@@ -50,7 +50,7 @@ for (const name of ['WebGLRenderer', 'BoxGeometry', 'EdgesGeometry', 'Perspectiv
 const page = await (await fetch(new URL('/', BASE))).text();
 for (const needle of [
   'data-param="template"', 'data-param="width"', 'data-param="height"', 'data-param="depth"',
-  'data-param="thickness"', 'data-param="doors"', 'data-param="shelf"', 'data-param="shelfRemovable"',
+  'data-param="thickness"', 'data-param="doors"', 'data-param="shelfCount"', 'data-param="shelfRemovable"', 'data-param="backPanel"',
   'data-param="edgeThickness"', 'id="parts"', 'id="showEdge"', 'id="status"', 'id="trace"',
   'data-view="iso"', 'data-view="front"', 'data-view="side"', 'data-view="top"',
   'src="/app.js"', '/vendor/three.module.js'
