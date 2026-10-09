@@ -94,8 +94,36 @@ function renderPartsDrawing(r) {
 
 const canvas=$('#canvas');
 function resize(){if(!renderer||!canvas)return;const w=canvas.clientWidth||1,h=canvas.clientHeight||1;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();}
-function box(x,y,z,px,py,pz){const mesh=new THREE.Mesh(new THREE.BoxGeometry(x,y,z),new THREE.MeshStandardMaterial({color:0xd7dadd,roughness:.8}));mesh.position.set(px,py,pz);group.add(mesh);const lines=new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry),new THREE.LineBasicMaterial({color:0x6e757d}));lines.position.copy(mesh.position);group.add(lines);}
-function renderModel(r){if(!group||!camera)return;group.clear();if(!r.valid||r.stub)return;const p=project.parameters,s=Math.max(p.width,p.height,p.depth),bodyHeight=p.height-p.floorGap,x=p.width/2,y=bodyHeight/2,t=p.thickness;box(t,bodyHeight,p.depth,-x+t/2,y+p.floorGap,0);box(t,bodyHeight,p.depth,x-t/2,y+p.floorGap,0);box(p.width-2*t,t,p.depth,0,p.height-t/2,0);box(p.width-2*t,t,p.depth,0,p.floorGap+t/2,0);if(p.shelf){const shelfWidth=p.shelfRemovable?p.depth-2*p.edgeThickness:p.depth-p.edgeThickness,shelfLength=p.shelfRemovable?p.width-2*t-2*getTemplate(project.template).rules.removableShelfGap-2*p.edgeThickness:p.width-2*t,sy=p.shelfRemovable?p.floorGap+bodyHeight/2:(p.height+p.floorGap)/2;box(shelfLength,t,shelfWidth,0,sy,0);}if(p.doors>0){const gap=getTemplate(project.template).rules.doorGap,doorHeight=bodyHeight-2*gap,innerWidth=p.width-2*t,doorWidth=(innerWidth-2*gap-(p.doors-1)*gap)/p.doors,start=-innerWidth/2+gap+doorWidth/2;for(let i=0;i<p.doors;i++){const dx=start+i*(doorWidth+gap);box(doorWidth,doorHeight,Math.max(4,t/2),dx,p.floorGap+gap+doorHeight/2,p.depth/2+Math.max(2,t/4));}}camera.position.set(s*1.55,s*1.1,s*1.65);camera.lookAt(0,p.height/2,0);resize();}
+function boxInstance(instance){
+  const {size,position,rotation={x:0,y:0,z:0},partId}=instance;
+  const color=partId==='door'?0xc8cdd2:partId==='shelf'?0xdfe2e5:0xd7dadd;
+  const geometry=new THREE.BoxGeometry(size.x,size.y,size.z);
+  const mesh=new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({color,roughness:.8}));
+  mesh.position.set(position.x,position.y,position.z);
+  mesh.rotation.set(rotation.x||0,rotation.y||0,rotation.z||0);
+  group.add(mesh);
+  const edges=new THREE.EdgesGeometry(geometry);
+  const lines=new THREE.LineSegments(edges,new THREE.LineBasicMaterial({color:0x6e757d}));
+  lines.position.copy(mesh.position);
+  lines.rotation.copy(mesh.rotation);
+  group.add(lines);
+}
+function renderModel(r){
+  if(!group||!camera)return;
+  group.children.forEach(object=>{
+    object.geometry?.dispose();
+    if(Array.isArray(object.material)) object.material.forEach(material=>material.dispose());
+    else object.material?.dispose();
+  });
+  group.clear();
+  if(!r.valid||r.stub||!r.assembly?.instances?.length)return;
+  for(const instance of r.assembly.instances) boxInstance(instance);
+  const p=project.parameters;
+  const s=Math.max(p.width,p.height,p.depth);
+  camera.position.set(s*1.55,s*1.1,s*1.65);
+  camera.lookAt(0,p.height/2,0);
+  resize();
+}
 function init3D(){import('/vendor/three.module.js').then(module=>{try{THREE=module;scene=new THREE.Scene();scene.background=new THREE.Color(0xfafbfc);camera=new THREE.PerspectiveCamera(35,1,1,10000);renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));canvas.appendChild(renderer.domElement);scene.add(new THREE.HemisphereLight(0xffffff,0x7d8791,2));group=new THREE.Group();scene.add(group);window.addEventListener('resize',resize);for(const button of document.querySelectorAll('[data-view]'))button.addEventListener('click',()=>{const p=project.parameters,s=Math.max(p.width,p.height,p.depth);if(button.dataset.view==='front')camera.position.set(0,p.height/2,s*2.1);if(button.dataset.view==='side')camera.position.set(s*2.1,p.height/2,0);if(button.dataset.view==='top')camera.position.set(0,s*2.1,.001);if(button.dataset.view==='iso')camera.position.set(s*1.55,s*1.1,s*1.65);camera.lookAt(0,p.height/2,0);resize();});renderModel(result);animate();}catch(error){$('#modelStatus').textContent='3D недоступна — ниже показана схема деталей';console.error('Parametrix 3D initialization failed:',error);}}).catch(error=>{$('#modelStatus').textContent='3D недоступна — ниже показана схема деталей';console.error('Parametrix 3D module failed to load:',error);});}
 function animate(){if(!renderer||!scene||!camera)return;requestAnimationFrame(animate);renderer.render(scene,camera);}
 renderInputs();syncTemplateRule();renderResult();init3D();
