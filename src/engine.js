@@ -33,6 +33,8 @@ export function validateInput(parameters) {
   if (!Number.isFinite(parameters.floorGap) || parameters.floorGap < 0) errors.push({ level:'error', code:'INVALID_GAP', parameter:'floorGap', message:'Зазор снизу не может быть отрицательным.' });
   if (!Number.isFinite(parameters.edgeThickness) || parameters.edgeThickness < 2 || parameters.edgeThickness > 5) errors.push({ level:'error', code:'INVALID_EDGE', parameter:'edgeThickness', message:'Толщина кромки должна быть от 2 до 5 мм.' });
   if (Number.isFinite(parameters.height) && Number.isFinite(parameters.floorGap) && parameters.height <= parameters.floorGap) errors.push({ level:'error', code:'GAP_EXCEEDS_HEIGHT', parameter:'floorGap', message:'Зазор не может быть равен или больше общей высоты.' });
+  if (Number.isFinite(parameters.width) && Number.isFinite(parameters.thickness) && parameters.width <= 2 * parameters.thickness) errors.push({ level:'error', code:'INNER_WIDTH_NON_POSITIVE', parameter:'width', message:'Ширина должна быть больше двух толщин материала.' });
+  if (Number.isFinite(parameters.height) && Number.isFinite(parameters.floorGap) && Number.isFinite(parameters.thickness) && parameters.height - parameters.floorGap <= parameters.thickness) errors.push({ level:'error', code:'BODY_HEIGHT_TOO_SMALL', parameter:'height', message:'Высота корпуса после вычета нижнего зазора должна превышать толщину материала.' });
   if (parameters.thickness >= parameters.width / 2) warnings.push({ level:'warning', code:'THICKNESS_LARGE', parameter:'thickness', message:'Толщина материала занимает значительную часть ширины.' });
   return { errors, warnings };
 }
@@ -41,11 +43,84 @@ function part(id, name, quantity, length, width, thickness, trace, extra = {}) {
   return { id, name, quantity, length, width, thickness, material:'ЛДСП', edge:[], note:'', trace, ...extra };
 }
 
+
+/**
+ * Assembly coordinates are in millimetres. X=width, Y=height, Z=depth.
+ * position is the geometric centre of each panel; size is its physical
+ * extent along X/Y/Z. Each physical occurrence has its own stable-in-result id
+ * and references a specification part through partId.
+ */
+function buildAssembly(parts, p, template) {
+  const byId = new Map(parts.map(item => [item.id, item]));
+  const instances = [];
+  const add = (partId, occurrence, position, size, rotation = { x: 0, y: 0, z: 0 }) => {
+    const source = byId.get(partId);
+    if (!source) return;
+    instances.push({
+      id: `${partId}-${occurrence}`,
+      partId,
+      name: source.name,
+      position,
+      size,
+      rotation
+    });
+  };
+
+  const bodyHeight = p.height - p.floorGap;
+  const innerWidth = p.width - 2 * p.thickness;
+  const T = p.thickness;
+  const D = p.depth;
+
+  add('side-left', 1,
+    { x: -p.width / 2 + T / 2, y: p.floorGap + bodyHeight / 2, z: 0 },
+    { x: T, y: bodyHeight, z: D });
+  add('side-right', 1,
+    { x: p.width / 2 - T / 2, y: p.floorGap + bodyHeight / 2, z: 0 },
+    { x: T, y: bodyHeight, z: D });
+  add('top', 1,
+    { x: 0, y: p.height - T / 2, z: 0 },
+    { x: innerWidth, y: T, z: D });
+  add('bottom', 1,
+    { x: 0, y: p.floorGap + T / 2, z: 0 },
+    { x: innerWidth, y: T, z: D });
+
+  const shelf = byId.get('shelf');
+  if (shelf) {
+    const shelfZ = shelf.shelfRemovable ? 0 : -p.edgeThickness / 2;
+    add('shelf', 1,
+      { x: 0, y: p.floorGap + bodyHeight / 2, z: shelfZ },
+      { x: shelf.length, y: shelf.thickness, z: shelf.width });
+  }
+
+  const door = byId.get('door');
+  if (door) {
+    const gap = template.rules.doorGap;
+    for (let i = 0; i < door.quantity; i += 1) {
+      const x = -innerWidth / 2 + gap + door.length / 2
+        + i * (door.length + gap);
+      add('door', i + 1,
+        { x, y: p.floorGap + gap + door.width / 2, z: D / 2 + T / 2 },
+        { x: door.length, y: door.width, z: T });
+    }
+  }
+
+  return {
+    coordinateSystem: {
+      units: 'mm',
+      axes: { x: 'width', y: 'height', z: 'depth' },
+      positionReference: 'center'
+    },
+    instances
+  };
+}
+
 export function calculate(project) {
   const template = getTemplate(project.template);
   const p = { ...project.parameters };
   if (template.status === 'ready') {
-    p.floorGap = template.rules.floorGap;
+    // Keep the project value: floorGap is a parameter (and may validly be 0).
+    // Use the template default only when a legacy project omits it.
+    if (!Number.isFinite(p.floorGap)) p.floorGap = template.rules.floorGap;
     if (!Number.isFinite(p.edgeThickness)) p.edgeThickness = template.rules.edgeThickness;
   }
   if (template.status === 'stub') return {
@@ -62,7 +137,7 @@ export function calculate(project) {
   const bodyHeight = p.height - p.floorGap;
   const innerWidth = p.width - 2*p.thickness;
   const trace = [
-    {id:'R-001',target:'floorGap',formula:'из правил шаблона',inputs:{},result:p.floorGap,explanation:`Зазор снизу ${p.floorGap} мм задан правилом шаблона «${template.name}». Пользователь его не вводит.`},
+    {id:'R-001',target:'floorGap',formula:'значение проекта или значение шаблона по умолчанию',inputs:{},result:p.floorGap,explanation:`Нижний зазор составляет ${p.floorGap} мм; используется значение проекта, если оно задано, иначе значение шаблона по умолчанию.`},
     {id:'R-002',target:'bodyHeight',formula:'H − C',inputs:{H:p.height,C:p.floorGap},result:bodyHeight,explanation:`${bodyHeight} мм = общая высота ${p.height} мм − нижний зазор ${p.floorGap} мм.`},
     {id:'R-003',target:'innerWidth',formula:'W − 2T',inputs:{W:p.width,T:p.thickness},result:innerWidth,explanation:`${innerWidth} мм = внешняя ширина ${p.width} мм − левая и правая боковины по ${p.thickness} мм.`}
   ];
@@ -106,7 +181,8 @@ export function calculate(project) {
   }
 
   trace.push({id:'R-007',target:'edgeRules',formula:'по взаимному расположению деталей',inputs:{},result:'автоматически',explanation:'Кромка определяется для каждой детали отдельно: по назначению детали и по тому, закрывается ли её торец сопрягаемой плоскостью.'});
-  return {valid:true,schemaVersion:SCHEMA_VERSION,rulesVersion:RULES_VERSION,template:template.id,templateName:template.name,bounds:{width:p.width,height:p.height,depth:p.depth},parts,warnings:validation.warnings,trace,rules:{doorGap:template.rules.doorGap,removableShelfGap:template.rules.removableShelfGap,edgeThickness:p.edgeThickness}};
+  const assembly = buildAssembly(parts, p, template);
+  return {valid:true,schemaVersion:SCHEMA_VERSION,rulesVersion:RULES_VERSION,template:template.id,templateName:template.name,bounds:{width:p.width,height:p.height,depth:p.depth},parts,assembly,warnings:validation.warnings,trace,rules:{doorGap:template.rules.doorGap,removableShelfGap:template.rules.removableShelfGap,edgeThickness:p.edgeThickness}};
 }
 
 export function exportCsv(result) {
