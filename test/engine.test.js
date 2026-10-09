@@ -496,6 +496,43 @@ test('OV-09: в трассировке видно, что именно изме�
   assert.match(entry.explanation, /R-007/);
 });
 
+test('DR-04: зазор 2 мм выдержан со всех сторон двери и между дверями (R-005)', () => {
+  assert.equal(getTemplate('cabinet-base').rules.doorGap, 2, 'зазор задаётся правилом шаблона, а не зашит в расчёт');
+  for (const doors of [1, 2]) {
+    const r = calculate(project({ doors }));
+    const gap = r.rules.doorGap;
+    const innerHalf = (r.bounds.width - 2 * 16) / 2;
+    const body = r.assembly.instances.filter(i => i.partId === 'door')
+      .map(i => ({
+        left: i.position.x - i.size.x / 2, right: i.position.x + i.size.x / 2,
+        bottom: i.position.y - i.size.y / 2, top: i.position.y + i.size.y / 2
+      }))
+      .sort((a, b) => a.left - b.left);
+    assert.equal(body.length, doors);
+    assert.equal(body[0].left - -innerHalf, gap, 'зазор до левой боковины');
+    assert.equal(body.at(-1).right, innerHalf - gap, 'зазор до правой боковины');
+    assert.equal(body[0].bottom - r.rules.floorGap, gap, 'зазор снизу');
+    assert.equal(body[0].top, r.bounds.height - gap, 'зазор сверху');
+    for (let i = 1; i < body.length; i++) {
+      assert.equal(body[i].left - body[i - 1].right, gap, `зазор между дверями ${i} и ${i + 1}`);
+    }
+  }
+});
+
+test('DR-05: двери и полные проёмы заполняют внутреннюю ширину без остатка', () => {
+  for (const doors of [1, 2]) {
+    const r = calculate(project({ doors }));
+    const gap = r.rules.doorGap;
+    const widths = r.assembly.instances.filter(i => i.partId === 'door').map(i => i.size.x);
+    const innerWidth = r.bounds.width - 2 * 16;
+    assert.equal(
+      widths.reduce((a, b) => a + b, 0) + (doors + 1) * gap,
+      innerWidth,
+      `${doors} двер(и): сумма ширин и ${doors + 1} зазоров должна дать проём`
+    );
+  }
+});
+
 test('SH-04: старый проект с булевым shelf понимается как одна полка', () => {
   const legacy = project();
   delete legacy.parameters.shelfCount;
