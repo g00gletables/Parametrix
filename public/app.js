@@ -1,11 +1,15 @@
-import * as THREE from 'three';
-import { DEFAULT_PROJECT, PRODUCT_TEMPLATES, getTemplate, calculate, exportCsv } from '../src/engine.js';
-import { canCalculate } from '../src/license.js';
+import * as THREE from '/vendor/three.module.js';
+import { DEFAULT_PROJECT, PRODUCT_TEMPLATES, getTemplate, calculate, exportCsv } from '/src/engine.js';
+import { canCalculate } from '/src/license.js';
 
 let project = structuredClone(DEFAULT_PROJECT);
 let result = calculate(project);
 const $ = (selector) => document.querySelector(selector);
 const inputs = [...document.querySelectorAll('[data-param]')];
+let scene = null;
+let camera = null;
+let renderer = null;
+let group = null;
 
 function renderInputs() {
   inputs.forEach(input => {
@@ -34,7 +38,8 @@ function renderResult() {
 function recalculate() {
   syncTemplateRule();
   result = canCalculate() ? calculate(project) : { valid: false, warnings: [{ level: 'error', message: 'Расчёт заблокирован лицензией.' }], parts: [], trace: [] };
-  renderResult(); renderModel(result);
+  renderResult();
+  renderModel(result);
 }
 function readInputs() {
   inputs.forEach(input => {
@@ -54,17 +59,69 @@ $('#fileInput').addEventListener('change', async e => { const file = e.target.fi
 $('#exportCsv').addEventListener('click', () => { if (!result.valid) return alert('Экспорт заблокирован: сначала исправьте ошибки расчёта.'); const blob = new Blob(['\ufeff' + exportCsv(result)], { type: 'text/csv;charset=utf-8' }); const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: 'specification.csv' }); a.click(); URL.revokeObjectURL(a.href); });
 
 const canvas = $('#canvas');
-const scene = new THREE.Scene(); scene.background = new THREE.Color(0xfafbfc);
-const camera = new THREE.PerspectiveCamera(35, 1, 1, 10000);
-const renderer = new THREE.WebGLRenderer({ antialias: true }); renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); canvas.appendChild(renderer.domElement);
-scene.add(new THREE.HemisphereLight(0xffffff, 0x7d8791, 2));
-const group = new THREE.Group(); scene.add(group);
-const material = new THREE.MeshStandardMaterial({ color: 0xd7dadd, roughness: .8 });
-const edge = new THREE.LineBasicMaterial({ color: 0x6e757d });
-function box(x, y, z, px, py, pz) { const mesh = new THREE.Mesh(new THREE.BoxGeometry(x, y, z), material); mesh.position.set(px, py, pz); group.add(mesh); const lines = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), edge); lines.position.copy(mesh.position); group.add(lines); }
-function renderModel(r) { group.clear(); if (!r.valid || r.stub) return; const p = project.parameters; const s = Math.max(p.width, p.height, p.depth); const x = p.width / 2, y = p.height / 2, t = p.thickness; box(t, p.height - p.floorGap, p.depth, -x + t / 2, y + p.floorGap / 2, 0); box(t, p.height - p.floorGap, p.depth, x - t / 2, y + p.floorGap / 2, 0); box(p.width - 2*t, t, p.depth, 0, p.height - t/2, 0); box(p.width - 2*t, t, p.depth, 0, p.floorGap + t/2, 0); if (p.shelf) box(p.width - 2*t, t, p.depth, 0, (p.height + p.floorGap)/2, 0); camera.position.set(s * 1.55, s * 1.1, s * 1.65); camera.lookAt(0, p.height/2, 0); resize(); }
-function resize() { const w = canvas.clientWidth, h = canvas.clientHeight; renderer.setSize(w, h, false); camera.aspect = w/h; camera.updateProjectionMatrix(); }
-window.addEventListener('resize', resize);
-for (const button of document.querySelectorAll('[data-view]')) button.addEventListener('click', () => { const p = project.parameters, s = Math.max(p.width, p.height, p.depth); if (button.dataset.view === 'front') camera.position.set(0, p.height/2, s*2.1); if (button.dataset.view === 'side') camera.position.set(s*2.1, p.height/2, 0); if (button.dataset.view === 'top') camera.position.set(0, s*2.1, 0.001); if (button.dataset.view === 'iso') camera.position.set(s*1.55, s*1.1, s*1.65); camera.lookAt(0, p.height/2, 0); resize(); });
-function animate() { requestAnimationFrame(animate); renderer.render(scene, camera); }
-renderInputs(); syncTemplateRule(); renderResult(); renderModel(result); animate();
+function resize() {
+  if (!renderer || !canvas) return;
+  const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+function box(x, y, z, px, py, pz) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(x, y, z), new THREE.MeshStandardMaterial({ color: 0xd7dadd, roughness: .8 }));
+  mesh.position.set(px, py, pz); group.add(mesh);
+  const lines = new THREE.LineSegments(mesh.geometry ? new THREE.EdgesGeometry(mesh.geometry) : null, new THREE.LineBasicMaterial({ color: 0x6e757d }));
+  lines.position.copy(mesh.position); group.add(lines);
+}
+function renderModel(r) {
+  if (!group || !camera) return;
+  group.clear();
+  if (!r.valid || r.stub) return;
+  const p = project.parameters;
+  const s = Math.max(p.width, p.height, p.depth);
+  const x = p.width / 2, y = p.height / 2, t = p.thickness;
+  box(t, p.height - p.floorGap, p.depth, -x + t / 2, y + p.floorGap / 2, 0);
+  box(t, p.height - p.floorGap, p.depth, x - t / 2, y + p.floorGap / 2, 0);
+  box(p.width - 2*t, t, p.depth, 0, p.height - t/2, 0);
+  box(p.width - 2*t, t, p.depth, 0, p.floorGap + t/2, 0);
+  if (p.shelf) box(p.width - 2*t, t, p.depth, 0, (p.height + p.floorGap)/2, 0);
+  camera.position.set(s * 1.55, s * 1.1, s * 1.65);
+  camera.lookAt(0, p.height/2, 0);
+  resize();
+}
+function init3D() {
+  try {
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xfafbfc);
+    camera = new THREE.PerspectiveCamera(35, 1, 1, 10000);
+    renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    canvas.appendChild(renderer.domElement);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x7d8791, 2));
+    group = new THREE.Group();
+    scene.add(group);
+    window.addEventListener('resize', resize);
+    for (const button of document.querySelectorAll('[data-view]')) button.addEventListener('click', () => {
+      const p = project.parameters, s = Math.max(p.width, p.height, p.depth);
+      if (button.dataset.view === 'front') camera.position.set(0, p.height/2, s*2.1);
+      if (button.dataset.view === 'side') camera.position.set(s*2.1, p.height/2, 0);
+      if (button.dataset.view === 'top') camera.position.set(0, s*2.1, 0.001);
+      if (button.dataset.view === 'iso') camera.position.set(s*1.55, s*1.1, s*1.65);
+      camera.lookAt(0, p.height/2, 0); resize();
+    });
+    renderModel(result);
+    animate();
+  } catch (error) {
+    $('#modelStatus').textContent = '3D недоступна, расчёт работает';
+    console.error('Parametrix 3D initialization failed:', error);
+  }
+}
+function animate() {
+  if (!renderer || !scene || !camera) return;
+  requestAnimationFrame(animate);
+  renderer.render(scene, camera);
+}
+
+renderInputs();
+syncTemplateRule();
+renderResult();
+init3D();
