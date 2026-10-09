@@ -38,6 +38,8 @@ const server = http.createServer(async (req, res) => {
     let file;
     if (url.pathname === '/vendor/three.module.js') {
       file = safePath(path.join(NODE_MODULES, 'three', 'build'), '/three.module.js');
+    } else if (url.pathname.startsWith('/src/')) {
+      file = safePath(path.join(ROOT, 'src'), url.pathname.slice('/src'.length));
     } else if (url.pathname.startsWith('/node_modules/')) {
       file = safePath(NODE_MODULES, url.pathname.slice('/node_modules'.length));
     } else {
