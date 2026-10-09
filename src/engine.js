@@ -17,7 +17,7 @@ export const DEFAULT_PROJECT = {
   parameters: {
     width: 800, height: 700, depth: 450, thickness: 16,
     floorGap: PRODUCT_TEMPLATES['cabinet-base'].rules.floorGap,
-    doors: 0, shelf: false, shelfRemovable: false, shelfPosition: 350,
+    doors: 0, shelf: false, shelfQuantity: 1, shelfRemovable: false, shelfPosition: 350,
     edgeThickness: PRODUCT_TEMPLATES['cabinet-base'].rules.edgeThickness
   }
 };
@@ -30,6 +30,7 @@ export function validateInput(parameters) {
     if (!Number.isFinite(parameters[key]) || parameters[key] <= 0) errors.push({ level:'error', code:'INVALID_VALUE', parameter:key, message:`${key}: значение должно быть больше нуля.` });
   }
   if (!Number.isInteger(parameters.doors) || parameters.doors < 0 || parameters.doors > 2) errors.push({ level:'error', code:'INVALID_DOORS', parameter:'doors', message:'Количество дверей должно быть от 0 до 2.' });
+  if (!Number.isInteger(parameters.shelfQuantity) || parameters.shelfQuantity < 1 || parameters.shelfQuantity > 3) errors.push({ level:'error', code:'INVALID_SHELF_QUANTITY', parameter:'shelfQuantity', message:'Количество полок должно быть от 1 до 3.' });
   if (!Number.isFinite(parameters.floorGap) || parameters.floorGap < 0) errors.push({ level:'error', code:'INVALID_GAP', parameter:'floorGap', message:'Зазор снизу не может быть отрицательным.' });
   if (!Number.isFinite(parameters.edgeThickness) || parameters.edgeThickness < 2 || parameters.edgeThickness > 5) errors.push({ level:'error', code:'INVALID_EDGE', parameter:'edgeThickness', message:'Толщина кромки должна быть от 2 до 5 мм.' });
   if (Number.isFinite(parameters.height) && Number.isFinite(parameters.floorGap) && parameters.height <= parameters.floorGap) errors.push({ level:'error', code:'GAP_EXCEEDS_HEIGHT', parameter:'floorGap', message:'Зазор не может быть равен или больше общей высоты.' });
@@ -40,7 +41,21 @@ export function validateInput(parameters) {
 }
 
 function part(id, name, quantity, length, width, thickness, trace, extra = {}) {
-  return { id, name, quantity, length, width, thickness, material:'ЛДСП', edge:[], note:'', trace, ...extra };
+  return { id, name, quantity, length, width, thickness, material:'ЛДСП', edge:[], calculatedEdge:[], edgeOverrides:{}, note:'', trace, ...extra };
+}
+
+function applyEdgeOverrides(parts, overrides = {}) {
+  const allowed = new Set(['left','right','front','back']);
+  return parts.map(item => {
+    const calculatedEdge = [...(item.edge || [])];
+    const changes = overrides[item.id] || {};
+    const effective = new Set(calculatedEdge);
+    for (const [edge, value] of Object.entries(changes)) {
+      if (!allowed.has(edge) || typeof value !== 'boolean') continue;
+      if (value) effective.add(edge); else effective.delete(edge);
+    }
+    return { ...item, calculatedEdge, edgeOverrides:{...changes}, edge:[...effective] };
+  });
 }
 
 function buildAssembly(parts, p, template) {
@@ -62,8 +77,11 @@ function buildAssembly(parts, p, template) {
   const shelf=byId.get('shelf');
   if(shelf){
     const shelfZ=shelf.shelfRemovable?0:-p.edgeThickness/2;
-    const shelfY=p.floorGap+p.shelfPosition+shelf.thickness/2;
-    add('shelf',1,{x:0,y:shelfY,z:shelfZ},{x:shelf.length,y:shelf.thickness,z:shelf.width});
+    const count=shelf.quantity;
+    const minY=p.floorGap+template.rules.shelfMinBottom+shelf.thickness/2;
+    const maxY=p.floorGap+bodyHeight-template.rules.shelfMinTop-shelf.thickness/2;
+    const positions=count===1?[p.floorGap+p.shelfPosition+shelf.thickness/2]:Array.from({length:count},(_,i)=>minY+(maxY-minY)*(i/(count-1)));
+    positions.forEach((y,i)=>add('shelf',i+1,{x:0,y,z:shelfZ},{x:shelf.length,y:shelf.thickness,z:shelf.width}));
   }
   const door=byId.get('door');
   if(door){
@@ -82,6 +100,7 @@ export function calculate(project){
   if(template.status==='ready'){
     if(!Number.isFinite(p.floorGap)) p.floorGap=template.rules.floorGap;
     if(!Number.isFinite(p.edgeThickness)) p.edgeThickness=template.rules.edgeThickness;
+    if(!Number.isInteger(p.shelfQuantity)) p.shelfQuantity=1;
     if(!Number.isFinite(p.shelfPosition)) p.shelfPosition=350;
   }
   if(template.status==='stub') return {valid:false,stub:true,schemaVersion:SCHEMA_VERSION,rulesVersion:RULES_VERSION,template:template.id,templateName:template.name,bounds:{width:p.width,height:p.height,depth:p.depth},parts:[],warnings:[{level:'warning',code:'TEMPLATE_STUB',message:`Шаблон «${template.name}» пока является заглушкой.`}],trace:[{id:'TEMPLATE-STUB',target:template.name,formula:'—',explanation:'Для этого типа изделия расчётные правила ещё не подключены.'}]};
@@ -103,32 +122,31 @@ export function calculate(project){
   if(p.shelf){
     const minPosition=template.rules.shelfMinBottom;
     const maxPosition=bodyHeight-template.rules.shelfMinTop-p.thickness;
-    if(!Number.isFinite(p.shelfPosition)||p.shelfPosition<minPosition||p.shelfPosition>maxPosition){
+    if(p.shelfQuantity===1 && (!Number.isFinite(p.shelfPosition)||p.shelfPosition<minPosition||p.shelfPosition>maxPosition)){
       validation.errors.push({level:'error',code:'SHELF_POSITION_OUT_OF_RANGE',parameter:'shelfPosition',message:`Высота установки полки должна быть от ${minPosition} до ${maxPosition} мм от внутреннего низа корпуса. Правило: не менее ${minPosition} мм снизу и ${template.rules.shelfMinTop} мм сверху.`});
       trace.push({id:'R-009',target:'shelfPosition',formula:'minBottom ≤ P ≤ H − C − T − minTop',inputs:{minBottom:minPosition,P:p.shelfPosition,H:p.height,C:p.floorGap,T:p.thickness,minTop:template.rules.shelfMinTop},result:'ошибка',explanation:`Полка должна оставлять минимум ${minPosition} мм свободного пространства снизу и ${template.rules.shelfMinTop} мм сверху.`});
       return {valid:false,schemaVersion:SCHEMA_VERSION,rulesVersion:RULES_VERSION,template:template.id,templateName:template.name,parts:[],warnings:[...validation.errors,...validation.warnings],trace};
     }
-    trace.push({id:'R-009',target:'shelfPosition',formula:'P = высота установки; ограничения 150 мм снизу / 100 мм сверху',inputs:{P:p.shelfPosition,H:p.height,C:p.floorGap,T:p.thickness},result:p.shelfPosition,explanation:`Нижний свободный участок не менее ${minPosition} мм, верхний — не менее ${template.rules.shelfMinTop} мм. Значение P задаётся оператором.`});
+    trace.push({id:'R-009',target:'shelfPosition',formula:p.shelfQuantity===1?'P = высота установки; ограничения 150 мм снизу / 100 мм сверху':'равномерное распределение между ограничениями 150 мм снизу / 100 мм сверху',inputs:{P:p.shelfPosition,count:p.shelfQuantity,H:p.height,C:p.floorGap,T:p.thickness},result:p.shelfQuantity===1?p.shelfPosition:'автоматически',explanation:p.shelfQuantity===1?`Нижний свободный участок не менее ${minPosition} мм, верхний — не менее ${template.rules.shelfMinTop} мм. Значение P задаётся оператором.`:`При количестве полок больше одной они равномерно распределяются между минимально допустимыми нижней и верхней границами.`});
+    let shelfLength, shelfWidth;
     if(p.shelfRemovable){
       const gap=template.rules.removableShelfGap;
-      const shelfLength=innerWidth-2*gap-2*p.edgeThickness;
-      const shelfWidth=p.depth-2*p.edgeThickness;
+      shelfLength=innerWidth-2*gap-2*p.edgeThickness;
+      shelfWidth=p.depth-2*p.edgeThickness;
       if(shelfLength<=0||shelfWidth<=0){
         validation.errors.push({level:'error',code:'SHELF_DOES_NOT_FIT',parameter:'shelf',message:'Съёмная полка не помещается при заданных размерах.'});
         return {valid:false,schemaVersion:SCHEMA_VERSION,rulesVersion:RULES_VERSION,template:template.id,templateName:template.name,parts:[],warnings:[...validation.errors,...validation.warnings],trace};
       }
-      trace.push({id:'R-008',target:'removableShelf',formula:'W − 2T − 2G − 2E; D − 2E',inputs:{W:p.width,T:p.thickness,G:gap,D:p.depth,E:p.edgeThickness},result:`${shelfLength} × ${shelfWidth}`,explanation:`Съёмная полка имеет кромку со всех четырёх сторон и дополнительный боковой зазор ${gap} мм с каждой стороны. Размер уменьшается также на толщину кромки по соответствующим сторонам.`});
-      parts.push(part('shelf','Полка съёмная',1,shelfLength,shelfWidth,p.thickness,['R-003','R-008'],{edge:['left','right','front','back'],shelfRemovable:true,shelfGap:gap}));
+      trace.push({id:'R-008',target:'removableShelf',formula:'W − 2T − 2G − 2E; D − 2E',inputs:{W:p.width,T:p.thickness,G:gap,D:p.depth,E:p.edgeThickness},result:`${shelfLength} × ${shelfWidth}`,explanation:`Съёмная полка имеет кромку со всех четырёх сторон и дополнительный боковой зазор ${gap} мм с каждой стороны.`});
+      parts.push(part('shelf','Полка съёмная',p.shelfQuantity,shelfLength,shelfWidth,p.thickness,['R-003','R-008'],{edge:['left','right','front','back'],shelfRemovable:true,shelfGap:gap}));
     } else {
-      const shelfWidth=p.depth-p.edgeThickness;
+      shelfLength=innerWidth; shelfWidth=p.depth-p.edgeThickness;
       trace.push({id:'R-004',target:'fixedShelf',formula:'D − E',inputs:{D:p.depth,E:p.edgeThickness},result:`${innerWidth} × ${shelfWidth}`,explanation:'Стационарная полка сопрягается с корпусом с трёх сторон; кромка нужна только на открытом переднем торце.'});
-      parts.push(part('shelf','Полка',1,innerWidth,shelfWidth,p.thickness,['R-003','R-004'],{edge:['front'],shelfRemovable:false}));
+      parts.push(part('shelf','Полка',p.shelfQuantity,innerWidth,shelfWidth,p.thickness,['R-003','R-004'],{edge:['front'],shelfRemovable:false}));
     }
   }
   if(p.doors>0){
-    const gap=template.rules.doorGap;
-    const doorHeight=bodyHeight-2*gap;
-    const doorWidth=(innerWidth-2*gap-(p.doors-1)*gap)/p.doors;
+    const gap=template.rules.doorGap, doorHeight=bodyHeight-2*gap, doorWidth=(innerWidth-2*gap-(p.doors-1)*gap)/p.doors;
     if(doorHeight<=0||doorWidth<=0){
       validation.errors.push({level:'error',code:'DOORS_DO_NOT_FIT',parameter:'doors',message:'Двери не помещаются в проём при заданных размерах.'});
       return {valid:false,schemaVersion:SCHEMA_VERSION,rulesVersion:RULES_VERSION,template:template.id,templateName:template.name,parts:[],warnings:[...validation.errors,...validation.warnings],trace};
@@ -137,9 +155,10 @@ export function calculate(project){
     trace.push({id:'R-006',target:'doorSize',formula:'(W − 2T − 2G − (N − 1)G) / N × (H − C − 2G)',inputs:{W:p.width,T:p.thickness,G:gap,N:p.doors,H:p.height,C:p.floorGap},result:`${doorWidth} × ${doorHeight}`,explanation:`Размер каждой двери рассчитывается по проёму и обязательным зазорам. Кромка автоматически назначается по всем четырём торцам.`});
     parts.push(part('door','Дверь',p.doors,doorWidth,doorHeight,p.thickness,['R-005','R-006'],{edge:['left','right','front','back'],doorGap:gap}));
   }
-  trace.push({id:'R-007',target:'edgeRules',formula:'по взаимному расположению деталей',inputs:{},result:'автоматически',explanation:'Кромка определяется для каждой детали отдельно: по назначению детали и по тому, закрывается ли её торец сопрягаемой плоскостью.'});
-  const assembly=buildAssembly(parts,p,template);
-  return {valid:true,schemaVersion:SCHEMA_VERSION,rulesVersion:RULES_VERSION,template:template.id,templateName:template.name,bounds:{width:p.width,height:p.height,depth:p.depth},parts,assembly,warnings:validation.warnings,trace,rules:{doorGap:template.rules.doorGap,removableShelfGap:template.rules.removableShelfGap,edgeThickness:p.edgeThickness,shelfMinBottom:template.rules.shelfMinBottom,shelfMinTop:template.rules.shelfMinTop}};
+  const effectiveParts=applyEdgeOverrides(parts,project.edgeOverrides);
+  trace.push({id:'R-007',target:'edgeRules',formula:'расчёт + ручные переопределения',inputs:{},result:'автоматически с возможностью изменения',explanation:'Кромка рассчитывается правилом. Оператор может явно включить или выключить отдельную сторону детали; изменение сохраняется в проекте.'});
+  const assembly=buildAssembly(effectiveParts,p,template);
+  return {valid:true,schemaVersion:SCHEMA_VERSION,rulesVersion:RULES_VERSION,template:template.id,templateName:template.name,bounds:{width:p.width,height:p.height,depth:p.depth},parts:effectiveParts,assembly,warnings:validation.warnings,trace,rules:{doorGap:template.rules.doorGap,removableShelfGap:template.rules.removableShelfGap,edgeThickness:p.edgeThickness,shelfMinBottom:template.rules.shelfMinBottom,shelfMinTop:template.rules.shelfMinTop}};
 }
 
 export function exportCsv(result){
