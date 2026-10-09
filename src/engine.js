@@ -33,7 +33,8 @@ export function validateInput(parameters) {
   if (!Number.isFinite(parameters.floorGap) || parameters.floorGap < 0) errors.push({ level:'error', code:'INVALID_GAP', parameter:'floorGap', message:'Зазор снизу не может быть отрицательным.' });
   if (!Number.isFinite(parameters.edgeThickness) || parameters.edgeThickness < 2 || parameters.edgeThickness > 5) errors.push({ level:'error', code:'INVALID_EDGE', parameter:'edgeThickness', message:'Толщина кромки должна быть от 2 до 5 мм.' });
   if (Number.isFinite(parameters.height) && Number.isFinite(parameters.floorGap) && parameters.height <= parameters.floorGap) errors.push({ level:'error', code:'GAP_EXCEEDS_HEIGHT', parameter:'floorGap', message:'Зазор не может быть равен или больше общей высоты.' });
-  if (parameters.thickness >= parameters.width / 2) warnings.push({ level:'warning', code:'THICKNESS_LARGE', parameter:'thickness', message:'Толщина материала занимает значительную часть ширины.' });
+  if (Number.isFinite(parameters.width) && Number.isFinite(parameters.thickness) && parameters.width - 2*parameters.thickness <= 0) errors.push({ level:'error', code:'INNER_WIDTH_NOT_POSITIVE', parameter:'width', message:`Внутренняя ширина должна быть больше нуля: при ширине ${parameters.width} мм две боковины по ${parameters.thickness} мм не оставляют места для верха и дна.` });
+  if (Number.isFinite(parameters.width) && Number.isFinite(parameters.thickness) && parameters.width - 2*parameters.thickness > 0 && parameters.thickness >= parameters.width / 4) warnings.push({ level:'warning', code:'THICKNESS_LARGE', parameter:'thickness', message:'Толщина материала занимает значительную часть ширины.' });
   return { errors, warnings };
 }
 
@@ -106,7 +107,7 @@ export function calculate(project) {
   }
 
   trace.push({id:'R-007',target:'edgeRules',formula:'по взаимному расположению деталей',inputs:{},result:'автоматически',explanation:'Кромка определяется для каждой детали отдельно: по назначению детали и по тому, закрывается ли её торец сопрягаемой плоскостью.'});
-  return {valid:true,schemaVersion:SCHEMA_VERSION,rulesVersion:RULES_VERSION,template:template.id,templateName:template.name,bounds:{width:p.width,height:p.height,depth:p.depth},parts,warnings:validation.warnings,trace,rules:{doorGap:template.rules.doorGap,removableShelfGap:template.rules.removableShelfGap,edgeThickness:p.edgeThickness}};
+  return {valid:true,schemaVersion:SCHEMA_VERSION,rulesVersion:RULES_VERSION,template:template.id,templateName:template.name,bounds:{width:p.width,height:p.height,depth:p.depth},bodyHeight,parts,warnings:validation.warnings,trace,rules:{floorGap:p.floorGap,floorGapRule:'R-001',doorGap:template.rules.doorGap,removableShelfGap:template.rules.removableShelfGap,edgeThickness:p.edgeThickness}};
 }
 
 export function exportCsv(result) {
