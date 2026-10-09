@@ -1,5 +1,12 @@
 const SCHEMA_VERSION = 1;
-const RULES_VERSION = '0.1.0';
+const RULES_VERSION = '0.2.0';
+
+export const PRODUCT_TEMPLATES = {
+  'cabinet-base': { id: 'cabinet-base', name: 'Тумбочка', status: 'ready', rules: { floorGap: 16, floorGapRule: 'R-001' } },
+  reception: { id: 'reception', name: 'Стойка ресепшен', status: 'stub' },
+  doors: { id: 'doors', name: 'Двери', status: 'stub' },
+  wardrobe: { id: 'wardrobe', name: 'Шкаф', status: 'stub' }
+};
 
 export const DEFAULT_PROJECT = {
   id: crypto.randomUUID(),
@@ -12,10 +19,14 @@ export const DEFAULT_PROJECT = {
     height: 700,
     depth: 450,
     thickness: 16,
-    floorGap: 16,
+    floorGap: PRODUCT_TEMPLATES['cabinet-base'].rules.floorGap,
     shelf: false
   }
 };
+
+export function getTemplate(templateId) {
+  return PRODUCT_TEMPLATES[templateId] || PRODUCT_TEMPLATES['cabinet-base'];
+}
 
 export function validateInput(parameters) {
   const errors = [];
@@ -44,15 +55,36 @@ function part(id, name, quantity, length, width, thickness, trace) {
 }
 
 export function calculate(project) {
-  const p = project.parameters;
+  const template = getTemplate(project.template);
+  const p = { ...project.parameters };
+
+  // floorGap is a rule value, not an operator-entered parameter.
+  if (template.status === 'ready') p.floorGap = template.rules.floorGap;
+
+  if (template.status === 'stub') {
+    return {
+      valid: false,
+      stub: true,
+      schemaVersion: SCHEMA_VERSION,
+      rulesVersion: RULES_VERSION,
+      template: template.id,
+      templateName: template.name,
+      bounds: { width: p.width, height: p.height, depth: p.depth },
+      parts: [],
+      warnings: [{ level: 'warning', code: 'TEMPLATE_STUB', message: `Шаблон «${template.name}» пока является заглушкой.` }],
+      trace: [{ id: 'TEMPLATE-STUB', target: template.name, formula: '—', explanation: 'Для этого типа изделия расчётные правила ещё не подключены.' }]
+    };
+  }
+
   const validation = validateInput(p);
   if (validation.errors.length) {
-    return { valid: false, schemaVersion: SCHEMA_VERSION, rulesVersion: RULES_VERSION, parts: [], warnings: [...validation.errors, ...validation.warnings], trace: [] };
+    return { valid: false, schemaVersion: SCHEMA_VERSION, rulesVersion: RULES_VERSION, template: template.id, templateName: template.name, parts: [], warnings: [...validation.errors, ...validation.warnings], trace: [] };
   }
 
   const bodyHeight = p.height - p.floorGap;
   const innerWidth = p.width - 2 * p.thickness;
   const trace = [
+    { id: 'R-001', target: 'floorGap', formula: 'из правил шаблона', inputs: {}, result: p.floorGap, explanation: `Зазор снизу ${p.floorGap} мм задан правилом шаблона «${template.name}». Пользователь его не вводит.` },
     { id: 'R-002', target: 'bodyHeight', formula: 'H − C', inputs: { H: p.height, C: p.floorGap }, result: bodyHeight, explanation: `${bodyHeight} мм = общая высота ${p.height} мм − нижний зазор ${p.floorGap} мм.` },
     { id: 'R-003', target: 'innerWidth', formula: 'W − 2T', inputs: { W: p.width, T: p.thickness }, result: innerWidth, explanation: `${innerWidth} мм = внешняя ширина ${p.width} мм − левая и правая боковины по ${p.thickness} мм.` }
   ];
@@ -69,6 +101,8 @@ export function calculate(project) {
     valid: true,
     schemaVersion: SCHEMA_VERSION,
     rulesVersion: RULES_VERSION,
+    template: template.id,
+    templateName: template.name,
     bounds: { width: p.width, height: p.height, depth: p.depth },
     parts,
     warnings: validation.warnings,
