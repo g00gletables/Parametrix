@@ -15,13 +15,21 @@
   <main class="workspace">
     <aside class="panel left-panel">
       <div class="panel-title">Параметры</div>
+      <label>Изделие
+        <select data-param="template">
+          <option value="cabinet-base">Тумбочка</option>
+          <option value="reception">Стойка ресепшен</option>
+          <option value="doors">Двери</option>
+          <option value="wardrobe">Шкаф</option>
+        </select>
+      </label>
       <label>Ширина W, мм<input data-param="width" type="number" min="1"></label>
       <label>Высота H, мм<input data-param="height" type="number" min="1"></label>
       <label>Глубина D, мм<input data-param="depth" type="number" min="1"></label>
       <label>Толщина T, мм<input data-param="thickness" type="number" min="1"></label>
-      <label>Зазор снизу C, мм<input data-param="floorGap" type="number" min="0"></label>
+      <label>Зазор снизу C, мм<input data-param="floorGap" type="number" min="0" readonly></label>
       <label class="check"><input data-param="shelf" type="checkbox"> Добавить полку</label>
-      <div class="hint">Вводятся только целевые параметры изделия. Размеры деталей рассчитываются автоматически.</div>
+      <div class="hint">Вводятся только целевые параметры изделия. Технологические значения, такие как нижний зазор, задаются правилами шаблона.</div>
       <button id="recalculate" class="primary">Пересчитать</button>
     </aside>
 
