@@ -1,5 +1,5 @@
 const SCHEMA_VERSION = 1;
-const RULES_VERSION = '0.3.0';
+const RULES_VERSION = '0.4.0';
 
 export const PRODUCT_TEMPLATES = {
   'cabinet-base': {
@@ -50,8 +50,8 @@ export function validateInput(parameters) {
   if (!Number.isFinite(parameters.floorGap) || parameters.floorGap < 0) {
     errors.push({ level: 'error', code: 'INVALID_GAP', parameter: 'floorGap', message: 'Зазор снизу не может быть отрицательным.' });
   }
-  if (!Number.isFinite(parameters.edgeThickness) || parameters.edgeThickness < 0 || parameters.edgeThickness > 5) {
-    errors.push({ level: 'error', code: 'INVALID_EDGE', parameter: 'edgeThickness', message: 'Толщина кромки должна быть от 0 до 5 мм.' });
+  if (!Number.isFinite(parameters.edgeThickness) || parameters.edgeThickness < 2 || parameters.edgeThickness > 5) {
+    errors.push({ level: 'error', code: 'INVALID_EDGE', parameter: 'edgeThickness', message: 'Толщина кромки должна быть от 2 до 5 мм.' });
   }
   if (Number.isFinite(parameters.height) && Number.isFinite(parameters.floorGap) && parameters.height <= parameters.floorGap) {
     errors.push({ level: 'error', code: 'GAP_EXCEEDS_HEIGHT', parameter: 'floorGap', message: 'Зазор не может быть равен или больше общей высоты.' });
@@ -117,10 +117,10 @@ export function calculate(project) {
     }
     trace.push({ id: 'R-005', target: 'doorGap', formula: 'правило = 2 мм', inputs: {}, result: gap, explanation: 'Между дверями и корпусом, а также между соседними дверями оставляется зазор 2 мм для свободного открывания.' });
     trace.push({ id: 'R-006', target: 'doorSize', formula: '(W − 2T − 2G − (N − 1)G) / N × (H − C − 2G)', inputs: { W: p.width, T: p.thickness, G: gap, N: p.doors, H: p.height, C: p.floorGap }, result: `${doorWidth} × ${doorHeight}`, explanation: `Размер каждой из ${p.doors} дверей: ${doorWidth} × ${doorHeight} мм с учётом зазоров по 2 мм.` });
-    parts.push(part('door', p.doors === 1 ? 'Дверь' : 'Дверь левая/правая', p.doors, doorWidth, doorHeight, p.thickness, ['R-005', 'R-006'], { doorGap: gap }));
+    parts.push(part('door', p.doors === 1 ? 'Дверь' : 'Дверь', p.doors, doorWidth, doorHeight, p.thickness, ['R-005', 'R-006'], { doorGap: gap }));
   }
 
-  trace.push({ id: 'R-007', target: 'edgeThickness', formula: 'из настроек кромки', inputs: {}, result: p.edgeThickness, explanation: `Толщина кромки ${p.edgeThickness} мм учитывается отдельным правилом. Применение по сторонам пока задаётся галочками.` });
+  trace.push({ id: 'R-007', target: 'edgeThickness', formula: 'из настроек кромки', inputs: {}, result: p.edgeThickness, explanation: `Толщина кромки ${p.edgeThickness} мм. Стороны применения сохраняются отдельно; правило изменения карты раскроя по кромке будет уточнено.` });
 
   return {
     valid: true, schemaVersion: SCHEMA_VERSION, rulesVersion: RULES_VERSION,
