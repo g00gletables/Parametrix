@@ -4,7 +4,7 @@ const RULES_VERSION = '0.5.0';
 export const PRODUCT_TEMPLATES = {
   'cabinet-base': {
     id: 'cabinet-base', name: 'Тумбочка', status: 'ready',
-    rules: { floorGap: 16, floorGapRule: 'R-001', doorGap: 2, edgeThickness: 2, removableShelfGap: 2, shelfTopClearance: 150, shelfBottomClearance: 100, maxShelves: 3 }
+    rules: { floorGap: 16, floorGapRule: 'R-001', doorGap: 2, doorGapBetween: 2, doorStandoff: 2, edgeThickness: 2, removableShelfGap: 2, shelfTopClearance: 150, shelfBottomClearance: 100, maxShelves: 3 }
   },
   reception: { id: 'reception', name: 'Стойка ресепшен', status: 'stub' },
   doors: { id: 'doors', name: 'Двери', status: 'stub' },
@@ -102,13 +102,17 @@ function buildInstances(p, template, g) {
       { shelfRemovable: p.shelfRemovable, occurrence: index + 1 }));
   });
   if (p.doors > 0) {
-    const doorGap = template.rules.doorGap;
-    const doorHeight = g.bodyHeight - 2 * doorGap;
-    const doorWidth = (g.innerWidth - 2 * doorGap - (p.doors - 1) * doorGap) / p.doors;
+    // Фасад накладной: размер считается от наружной ширины изделия, а не от проёма между боковинами.
+    const gap = template.rules.doorGap;
+    const between = template.rules.doorGapBetween;
+    const standoff = template.rules.doorStandoff;
+    const doorHeight = g.bodyHeight - 2 * gap;
+    const doorWidth = (p.width - 2 * gap - (p.doors - 1) * between) / p.doors;
+    const z0 = halfD + standoff;
     for (let i = 0; i < p.doors; i++) {
-      const x0 = -innerHalf + doorGap + i * (doorWidth + doorGap);
+      const x0 = -halfW + gap + i * (doorWidth + between);
       list.push(instance(`door-${i + 1}`, 'door', 'Дверь',
-        [x0, C + doorGap, halfD], [x0 + doorWidth, C + doorGap + doorHeight, halfD + T], T, { occurrence: i + 1 }));
+        [x0, C + gap, z0], [x0 + doorWidth, C + gap + doorHeight, z0 + T], T, { occurrence: i + 1 }));
     }
   }
   return list;
@@ -315,10 +319,12 @@ export function calculate(project) {
 
   if (p.doors > 0) {
     const gap = template.rules.doorGap;
+    const between = template.rules.doorGapBetween;
+    const standoff = template.rules.doorStandoff;
     const doorHeight = bodyHeight - 2*gap;
-    const doorWidth = (innerWidth - 2*gap - (p.doors-1)*gap) / p.doors;
-    trace.push({id:'R-005',target:'doorGap',formula:'правило = 2 мм',inputs:{},result:gap,explanation:'Между дверью и корпусом, а также между двумя дверями оставляется зазор 2 мм.'});
-    trace.push({id:'R-006',target:'doorSize',formula:'(W − 2T − 2G − (N − 1)G) / N × (H − C − 2G)',inputs:{W:p.width,T:p.thickness,G:gap,N:p.doors,H:p.height,C:p.floorGap},result:`${doorWidth} × ${doorHeight}`,explanation:`Размер каждой двери рассчитывается по проёму и обязательным зазорам. Из-за зазоров дверные торцы не прикасаются к корпусу, поэтому кромка назначается на все четыре стороны.`});
+    const doorWidth = (p.width - 2*gap - (p.doors-1)*between) / p.doors;
+    trace.push({id:'R-005',target:'doorGap',formula:`правило: по контуру ${gap} мм, между дверями ${between} мм, отступ ${standoff} мм`,inputs:{},result:`${gap} / ${between} / ${standoff} мм`,explanation:`Зазор ${gap} мм оставляется по всему контуру фасада — сверху, снизу и по бокам, чтобы дверь при открывании не зацепляла углами корпус. Между двумя дверями зазор ${between} мм по той же причине. Фасад отнесён от передней плоскости корпуса на ${standoff} мм, чтобы не тереть по кромкам при открывании.`});
+    trace.push({id:'R-006',target:'doorSize',formula:'(W − 2G − (N − 1)Gb) / N × (H − C − 2G)',inputs:{W:p.width,G:gap,Gb:between,N:p.doors,H:p.height,C:p.floorGap},result:`${doorWidth} × ${doorHeight}`,explanation:`Фасад накладной, поэтому размер считается от наружной ширины изделия ${p.width} мм, а не от проёма между боковинами: изделие не должно выходить за свои габариты. Из-за зазоров дверные торцы не прикасаются к корпусу, кромка назначается на все четыре стороны.`});
   }
 
   if (backThickness > 0) {
@@ -331,7 +337,7 @@ export function calculate(project) {
     'top': { name:'Верх', trace:['R-003','R-007','R-010'], extra:{ assembly:'верх лежит между боковинами' } },
     'bottom': { name:'Дно', trace:['R-003','R-007','R-010'], extra:{ assembly:'дно лежит между боковинами' } },
     'shelf': { name: p.shelfRemovable ? 'Полка съёмная' : 'Полка', trace:['R-003', p.shelfRemovable ? 'R-008' : 'R-004','R-007','R-010'], extra:{ shelfRemovable: p.shelfRemovable, shelfGap: p.shelfRemovable ? template.rules.removableShelfGap : 0 } },
-    'door': { name:'Дверь', trace:['R-005','R-006','R-007','R-010'], extra:{ doorGap: template.rules.doorGap } },
+    'door': { name:'Дверь', trace:['R-005','R-006','R-007','R-010'], extra:{ doorGap: template.rules.doorGap, doorGapBetween: template.rules.doorGapBetween, doorStandoff: template.rules.doorStandoff } },
     'back': { name: back.name, trace:['R-013','R-007','R-010'], extra:{ assembly:'задняя стенка замыкает корпус сзади', material: back.material, backPanel: back.id } }
   };
 
@@ -352,7 +358,7 @@ export function calculate(project) {
   trace.push({id:'R-010',target:'cutSize',formula:'габарит детали − E по каждому открытому торцу',inputs:{E:p.edgeThickness},result:'в раскрой',explanation:`Размер в раскрой уменьшается на толщину кромки ${p.edgeThickness} мм по каждому открытому торцу. После кромления деталь занимает ровно тот объём, который отведён ей в сборке, поэтому внешний габарит изделия сохраняется.`});
 
   trace.push({id:'R-009',target:'assembly',formula:'единая система координат, мм',inputs:{W:p.width,H:p.height,D:p.depth,T:p.thickness,C:p.floorGap},result:`${instances.length} экз.`,explanation:`Положение каждой детали задано в общей системе координат: X — ширина, Y — высота, Z — глубина, начало — центр основания на уровне пола. Координаты указывают центр детали. Экземпляров: ${instances.length}.`});
-  return {valid:true,schemaVersion:SCHEMA_VERSION,rulesVersion:RULES_VERSION,template:template.id,templateName:template.name,bounds:{width:p.width,height:p.height,depth:p.depth},bodyHeight,parts,warnings:validation.warnings,trace,rules:{floorGap:p.floorGap,floorGapRule:'R-001',doorGap:template.rules.doorGap,removableShelfGap:template.rules.removableShelfGap,edgeThickness:p.edgeThickness,shelfTopClearance:template.rules.shelfTopClearance,shelfBottomClearance:template.rules.shelfBottomClearance,shelfCount,backPanel:back.id,backPanelThickness:backThickness},assembly:toAssembly(instances)};
+  return {valid:true,schemaVersion:SCHEMA_VERSION,rulesVersion:RULES_VERSION,template:template.id,templateName:template.name,bounds:{width:p.width,height:p.height,depth:p.depth},bodyHeight,parts,warnings:validation.warnings,trace,rules:{floorGap:p.floorGap,floorGapRule:'R-001',doorGap:template.rules.doorGap,doorGapBetween:template.rules.doorGapBetween,doorStandoff:template.rules.doorStandoff,removableShelfGap:template.rules.removableShelfGap,edgeThickness:p.edgeThickness,shelfTopClearance:template.rules.shelfTopClearance,shelfBottomClearance:template.rules.shelfBottomClearance,shelfCount,backPanel:back.id,backPanelThickness:backThickness},assembly:toAssembly(instances)};
 }
 
 export function exportCsv(result) {

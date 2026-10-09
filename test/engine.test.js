@@ -95,8 +95,8 @@ test('DR-01: одна дверь — зазор 2 мм по контуру пр�
   const door = partById(r, 'door');
   assert.equal(r.valid, true);
   assert.equal(door.quantity, 1);
-  assert.equal(door.length, 760); // проём 800 − 2·16 − 2·2 = 764, минус 2·2 мм кромки
-  assert.equal(door.width, 676);  // проём 700 − 16 − 2·2 = 680, минус 2·2 мм кромки
+  assert.equal(door.length, 792); // фасад 800 − 2·2 = 796, минус 2·2 мм кромки
+  assert.equal(door.width, 676);  // 700 − 16 − 2·2 = 680, минус 2·2 мм кромки
   assert.deepEqual(door.edge, ['left', 'right', 'top', 'bottom'], 'у двери нет переднего и заднего торца');
 });
 
@@ -104,9 +104,9 @@ test('DR-02: две двери — дополнительный зазор 2 м�
   const r = calculate(project({ doors: 2 }));
   const door = partById(r, 'door');
   assert.equal(door.quantity, 2);
-  assert.equal(door.length, 377); // проём (768 − 2·2 − 1·2) / 2 = 381, минус 2·2 мм кромки
+  assert.equal(door.length, 393); // фасад (800 − 2·2 − 1·2) / 2 = 397, минус 2·2 мм кромки
   assert.equal(door.width, 676);
-  assert.equal(door.length * 2 + 2 * 4 + 3 * 2, 768, 'две двери с кромкой и три зазора заполняют проём');
+  assert.equal(door.length * 2 + 2 * 4 + 2 * 2 + 1 * 2, 800, 'две двери с кромкой, два боковых зазора и один между дверями дают наружную ширину');
 });
 
 test('DR-03: больше двух дверей отклоняется', () => {
@@ -258,12 +258,12 @@ test('AS-04: две двери дают два отдельных экземпл
   const doors = r.assembly.instances.filter(i => i.partId === 'door');
   assert.equal(doors.length, 2);
   assert.notEqual(doors[0].id, doors[1].id);
-  assert.equal(doors[0].position.x, -191.5);
-  assert.equal(doors[1].position.x, 191.5);
+  assert.equal(doors[0].position.x, -199.5);
+  assert.equal(doors[1].position.x, 199.5);
   for (const d of doors) {
-    assert.deepEqual(d.size, { x: 381, y: 680, z: 16 });
+    assert.deepEqual(d.size, { x: 397, y: 680, z: 16 });
     assert.equal(d.thicknessAxis, 'z');
-    assert.equal(d.position.z, 233, 'дверь навешивается перед корпусом');
+    assert.equal(d.position.z, 235, 'дверь отнесена от корпуса на 2 мм и имеет толщину 16 мм');
   }
   assert.equal(instanceById(calculate(project({ doors: 1 })), 'door-1').position.x, 0);
 });
@@ -395,18 +395,18 @@ test('EB-04: дверь стоит перед корпусом и поэтому
   const shelf = partById(r, 'shelf');
   const front = shelf.edges.find(e => e.side === 'front');
   assert.equal(front.closed, false);
-  assert.ok(front.coverage > 0 && front.coverage < 1, 'дверь прикрывает торец полки лишь частично');
+  assert.equal(front.coverage, 0, 'фасад отнесён от корпуса на 2 мм и не лежит в плоскости торца полки');
+  assert.match(front.reason, /не прикасается/);
 });
 
-test('EB-05: кромка не может съесть деталь целиком', () => {
-  // Проём между двумя дверями получается 3 мм — после кромки 2 мм с каждой стороны размера не остаётся.
-  const r = calculate(project({ width: 44, thickness: 16, doors: 2 }));
+test('EB-05: деталь, не помещающаяся в изделие, отклоняется до раскроя', () => {
+  // Внутренняя ширина 1 мм: съёмная полка с боковыми зазорами не помещается.
+  const r = calculate(project({ width: 33, thickness: 16, shelfCount: 1, shelfRemovable: true }));
   assert.equal(r.valid, false);
-  assert.ok(r.warnings.some(w => w.code === 'PART_DOES_NOT_FIT'), r.warnings.map(w => w.code).join(','));
+  assert.ok(r.warnings.some(w => w.code === 'SHELF_DOES_NOT_FIT'), r.warnings.map(w => w.code).join(','));
   assert.equal(r.parts.length, 0);
   assert.equal(r.assembly.instances.length, 0);
-  // При одной двери тот же габарит остаётся рабочим.
-  assert.equal(calculate(project({ width: 44, thickness: 16, doors: 1 })).valid, true);
+  assert.equal(calculate(project({ width: 33, thickness: 16 })).valid, true);
 });
 
 const withOverrides = (overrides, edgeOverrides) => ({ ...project(overrides), edgeOverrides });
@@ -501,7 +501,7 @@ test('DR-04: зазор 2 мм выдержан со всех сторон дв�
   for (const doors of [1, 2]) {
     const r = calculate(project({ doors }));
     const gap = r.rules.doorGap;
-    const innerHalf = (r.bounds.width - 2 * 16) / 2;
+    const halfWidth = r.bounds.width / 2;
     const body = r.assembly.instances.filter(i => i.partId === 'door')
       .map(i => ({
         left: i.position.x - i.size.x / 2, right: i.position.x + i.size.x / 2,
@@ -509,28 +509,64 @@ test('DR-04: зазор 2 мм выдержан со всех сторон дв�
       }))
       .sort((a, b) => a.left - b.left);
     assert.equal(body.length, doors);
-    assert.equal(body[0].left - -innerHalf, gap, 'зазор до левой боковины');
-    assert.equal(body.at(-1).right, innerHalf - gap, 'зазор до правой боковины');
+    assert.equal(body[0].left - -halfWidth, gap, 'зазор до левого наружного края');
+    assert.equal(body.at(-1).right, halfWidth - gap, 'зазор до правого наружного края');
     assert.equal(body[0].bottom - r.rules.floorGap, gap, 'зазор снизу');
     assert.equal(body[0].top, r.bounds.height - gap, 'зазор сверху');
     for (let i = 1; i < body.length; i++) {
-      assert.equal(body[i].left - body[i - 1].right, gap, `зазор между дверями ${i} и ${i + 1}`);
+      assert.equal(body[i].left - body[i - 1].right, r.rules.doorGapBetween, `зазор между дверями ${i} и ${i + 1}`);
     }
   }
 });
 
-test('DR-05: двери и полные проёмы заполняют внутреннюю ширину без остатка', () => {
+test('DR-05: фасады с зазорами дают ровно наружную ширину и не выходят за неё', () => {
   for (const doors of [1, 2]) {
     const r = calculate(project({ doors }));
-    const gap = r.rules.doorGap;
-    const widths = r.assembly.instances.filter(i => i.partId === 'door').map(i => i.size.x);
-    const innerWidth = r.bounds.width - 2 * 16;
+    const { doorGap, doorGapBetween } = r.rules;
+    const instances = r.assembly.instances.filter(i => i.partId === 'door');
+    const widths = instances.map(i => i.size.x);
     assert.equal(
-      widths.reduce((a, b) => a + b, 0) + (doors + 1) * gap,
-      innerWidth,
-      `${doors} двер(и): сумма ширин и ${doors + 1} зазоров должна дать проём`
+      widths.reduce((a, b) => a + b, 0) + 2 * doorGap + (doors - 1) * doorGapBetween,
+      r.bounds.width,
+      `${doors} двер(и): сумма ширин и всех зазоров должна дать наружную ширину`
     );
+    for (const i of instances) {
+      assert.ok(Math.abs(i.position.x) + i.size.x / 2 <= r.bounds.width / 2 + 1e-9, 'фасад не должен выходить за наружный габарит');
+    }
   }
+});
+
+test('DR-06: фасад отнесён от корпуса, глубина корпуса при этом не меняется', () => {
+  const r = calculate(project({ doors: 1 }));
+  const door = r.assembly.instances.find(i => i.partId === 'door');
+  const top = r.assembly.instances.find(i => i.id === 'top-1');
+  const carcassFront = top.position.z + top.size.z / 2;
+  assert.equal(door.position.z - door.size.z / 2 - carcassFront, r.rules.doorStandoff, 'отступ фасада от передней плоскости корпуса');
+  const depth = list => {
+    const z = list.map(i => [i.position.z - i.size.z / 2, i.position.z + i.size.z / 2]);
+    return Math.max(...z.map(a => a[1])) - Math.min(...z.map(a => a[0]));
+  };
+  const carcass = r.assembly.instances.filter(i => i.partId !== 'door');
+  assert.equal(depth(carcass), r.bounds.depth, 'корпус остаётся в заданной глубине');
+  assert.equal(depth(r.assembly.instances), r.bounds.depth + r.rules.doorStandoff + 16, 'фасад добавляется спереди');
+});
+
+test('DR-07: зазоры и отступ берутся из правил шаблона, а не зашиты в расчёт', () => {
+  const rules = getTemplate('cabinet-base').rules;
+  const saved = { ...rules };
+  try {
+    rules.doorGap = 3; rules.doorGapBetween = 5; rules.doorStandoff = 4;
+    const r = calculate(project({ doors: 2 }));
+    const doors = r.assembly.instances.filter(i => i.partId === 'door').sort((a, b) => a.position.x - b.position.x);
+    const half = r.bounds.width / 2;
+    assert.equal(doors[0].position.x - doors[0].size.x / 2 + half, 3, 'боковой зазор');
+    assert.equal(half - (doors[1].position.x + doors[1].size.x / 2), 3, 'боковой зазор');
+    assert.equal(doors[1].position.x - doors[1].size.x / 2 - (doors[0].position.x + doors[0].size.x / 2), 5, 'зазор между дверями');
+    assert.equal(doors[0].position.z - doors[0].size.z / 2 - r.bounds.depth / 2, 4, 'отступ');
+  } finally {
+    Object.assign(rules, saved);
+  }
+  assert.equal(calculate(project({ doors: 2 })).rules.doorGap, 2, 'правило восстановлено');
 });
 
 test('SH-04: старый проект с булевым shelf понимается как одна полка', () => {
