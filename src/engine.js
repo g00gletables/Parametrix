@@ -1,8 +1,11 @@
 const SCHEMA_VERSION = 1;
-const RULES_VERSION = '0.2.0';
+const RULES_VERSION = '0.3.0';
 
 export const PRODUCT_TEMPLATES = {
-  'cabinet-base': { id: 'cabinet-base', name: 'Тумбочка', status: 'ready', rules: { floorGap: 16, floorGapRule: 'R-001' } },
+  'cabinet-base': {
+    id: 'cabinet-base', name: 'Тумбочка', status: 'ready',
+    rules: { floorGap: 16, floorGapRule: 'R-001', doorGap: 2, edgeThickness: 2 }
+  },
   reception: { id: 'reception', name: 'Стойка ресепшен', status: 'stub' },
   doors: { id: 'doors', name: 'Двери', status: 'stub' },
   wardrobe: { id: 'wardrobe', name: 'Шкаф', status: 'stub' }
@@ -20,7 +23,10 @@ export const DEFAULT_PROJECT = {
     depth: 450,
     thickness: 16,
     floorGap: PRODUCT_TEMPLATES['cabinet-base'].rules.floorGap,
-    shelf: false
+    doors: 0,
+    shelf: false,
+    edgeThickness: PRODUCT_TEMPLATES['cabinet-base'].rules.edgeThickness,
+    edge: { top: false, bottom: false, left: false, right: false }
   }
 };
 
@@ -38,8 +44,14 @@ export function validateInput(parameters) {
       errors.push({ level: 'error', code: 'INVALID_VALUE', parameter: key, message: `${key}: значение должно быть больше нуля.` });
     }
   }
+  if (!Number.isInteger(parameters.doors) || parameters.doors < 0) {
+    errors.push({ level: 'error', code: 'INVALID_DOORS', parameter: 'doors', message: 'Количество дверей должно быть целым числом от 0.' });
+  }
   if (!Number.isFinite(parameters.floorGap) || parameters.floorGap < 0) {
     errors.push({ level: 'error', code: 'INVALID_GAP', parameter: 'floorGap', message: 'Зазор снизу не может быть отрицательным.' });
+  }
+  if (!Number.isFinite(parameters.edgeThickness) || parameters.edgeThickness < 0 || parameters.edgeThickness > 5) {
+    errors.push({ level: 'error', code: 'INVALID_EDGE', parameter: 'edgeThickness', message: 'Толщина кромки должна быть от 0 до 5 мм.' });
   }
   if (Number.isFinite(parameters.height) && Number.isFinite(parameters.floorGap) && parameters.height <= parameters.floorGap) {
     errors.push({ level: 'error', code: 'GAP_EXCEEDS_HEIGHT', parameter: 'floorGap', message: 'Зазор не может быть равен или больше общей высоты.' });
@@ -50,27 +62,24 @@ export function validateInput(parameters) {
   return { errors, warnings };
 }
 
-function part(id, name, quantity, length, width, thickness, trace) {
-  return { id, name, quantity, length, width, thickness, material: 'ЛДСП', edge: '', note: '', trace };
+function part(id, name, quantity, length, width, thickness, trace, extra = {}) {
+  return { id, name, quantity, length, width, thickness, material: 'ЛДСП', edge: '', note: '', trace, ...extra };
 }
 
 export function calculate(project) {
   const template = getTemplate(project.template);
-  const p = { ...project.parameters };
+  const p = { ...project.parameters, edge: { top: false, bottom: false, left: false, right: false, ...(project.parameters.edge || {}) } };
 
-  // floorGap is a rule value, not an operator-entered parameter.
-  if (template.status === 'ready') p.floorGap = template.rules.floorGap;
+  if (template.status === 'ready') {
+    p.floorGap = template.rules.floorGap;
+    if (!Number.isFinite(p.edgeThickness)) p.edgeThickness = template.rules.edgeThickness;
+  }
 
   if (template.status === 'stub') {
     return {
-      valid: false,
-      stub: true,
-      schemaVersion: SCHEMA_VERSION,
-      rulesVersion: RULES_VERSION,
-      template: template.id,
-      templateName: template.name,
-      bounds: { width: p.width, height: p.height, depth: p.depth },
-      parts: [],
+      valid: false, stub: true, schemaVersion: SCHEMA_VERSION, rulesVersion: RULES_VERSION,
+      template: template.id, templateName: template.name,
+      bounds: { width: p.width, height: p.height, depth: p.depth }, parts: [],
       warnings: [{ level: 'warning', code: 'TEMPLATE_STUB', message: `Шаблон «${template.name}» пока является заглушкой.` }],
       trace: [{ id: 'TEMPLATE-STUB', target: template.name, formula: '—', explanation: 'Для этого типа изделия расчётные правила ещё не подключены.' }]
     };
@@ -97,16 +106,28 @@ export function calculate(project) {
   ];
   if (p.shelf) parts.push(part('shelf', 'Полка', 1, innerWidth, p.depth, p.thickness, ['R-004', 'R-003']));
 
+  if (p.doors > 0) {
+    const gap = template.rules.doorGap;
+    const doorHeight = bodyHeight - 2 * gap;
+    const totalDoorWidth = innerWidth - 2 * gap;
+    const doorWidth = (totalDoorWidth - (p.doors - 1) * gap) / p.doors;
+    if (doorHeight <= 0 || doorWidth <= 0) {
+      validation.errors.push({ level: 'error', code: 'DOORS_DO_NOT_FIT', parameter: 'doors', message: 'Двери не помещаются в проём при заданных размерах.' });
+      return { valid: false, schemaVersion: SCHEMA_VERSION, rulesVersion: RULES_VERSION, template: template.id, templateName: template.name, parts: [], warnings: [...validation.errors, ...validation.warnings], trace };
+    }
+    trace.push({ id: 'R-005', target: 'doorGap', formula: 'правило = 2 мм', inputs: {}, result: gap, explanation: 'Между дверями и корпусом, а также между соседними дверями оставляется зазор 2 мм для свободного открывания.' });
+    trace.push({ id: 'R-006', target: 'doorSize', formula: '(W − 2T − 2G − (N − 1)G) / N × (H − C − 2G)', inputs: { W: p.width, T: p.thickness, G: gap, N: p.doors, H: p.height, C: p.floorGap }, result: `${doorWidth} × ${doorHeight}`, explanation: `Размер каждой из ${p.doors} дверей: ${doorWidth} × ${doorHeight} мм с учётом зазоров по 2 мм.` });
+    parts.push(part('door', p.doors === 1 ? 'Дверь' : 'Дверь левая/правая', p.doors, doorWidth, doorHeight, p.thickness, ['R-005', 'R-006'], { doorGap: gap }));
+  }
+
+  trace.push({ id: 'R-007', target: 'edgeThickness', formula: 'из настроек кромки', inputs: {}, result: p.edgeThickness, explanation: `Толщина кромки ${p.edgeThickness} мм учитывается отдельным правилом. Применение по сторонам пока задаётся галочками.` });
+
   return {
-    valid: true,
-    schemaVersion: SCHEMA_VERSION,
-    rulesVersion: RULES_VERSION,
-    template: template.id,
-    templateName: template.name,
+    valid: true, schemaVersion: SCHEMA_VERSION, rulesVersion: RULES_VERSION,
+    template: template.id, templateName: template.name,
     bounds: { width: p.width, height: p.height, depth: p.depth },
-    parts,
-    warnings: validation.warnings,
-    trace
+    parts, warnings: validation.warnings, trace,
+    rules: { doorGap: template.rules.doorGap, edgeThickness: p.edgeThickness, edge: p.edge }
   };
 }
 
