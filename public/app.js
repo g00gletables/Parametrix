@@ -12,7 +12,8 @@ function renderInputs() {
   inputs.forEach(input => {
     const key = input.dataset.param;
     if (key === 'template') input.value = project.template;
-    else input.type === 'checkbox' ? input.checked = Boolean(project.parameters[key]) : input.value = project.parameters[key] ?? '';
+    else if (input.type === 'checkbox') input.checked = Boolean(project.parameters[key]);
+    else input.value = project.parameters[key] ?? '';
   });
 }
 function syncTemplateRule() {
@@ -46,11 +47,13 @@ function readInputs() {
   inputs.forEach(input => {
     const key = input.dataset.param;
     if (key === 'template') return;
-    project.parameters[key] = input.type === 'checkbox' ? input.checked : Number(input.value);
+    if (input.type === 'checkbox') project.parameters[key] = input.checked;
+    else if (input.tagName === 'SELECT') project.parameters[key] = input.value === 'true' ? true : input.value === 'false' ? false : Number(input.value);
+    else project.parameters[key] = Number(input.value);
   });
   recalculate();
 }
-for (const input of inputs) input.addEventListener('input', readInputs);
+for (const input of inputs) input.addEventListener(input.tagName === 'SELECT' ? 'change' : 'input', readInputs);
 $('[data-param="template"]').addEventListener('change', e => { project.template = e.target.value; project.name = `Новая ${getTemplate(project.template).name.toLowerCase()}`; recalculate(); });
 $('#recalculate').addEventListener('click', readInputs);
 $('#newProject').addEventListener('click', () => { project = structuredClone(DEFAULT_PROJECT); project.id = crypto.randomUUID(); selectedPartId = null; renderInputs(); recalculate(); });
@@ -66,36 +69,21 @@ function renderPartsDrawing(r) {
   const selected = r.parts.find(p => p.id === selectedPartId);
   const list = selected ? [selected, ...r.parts.filter(p => p.id !== selectedPartId)] : r.parts;
   host.classList.toggle('has-selection', Boolean(selected));
-  host.innerHTML = list.map((p, index) => {
-    const large = selected && index === 0;
-    const rw = large ? 300 : 108;
-    const rh = large ? 180 : 62;
-    const ratio = Math.max(0.12, Math.min(1, (Number(p.width)||1)/(Number(p.length)||1)));
-    const rectW = large ? Math.max(100, Math.round(240*ratio)) : Math.max(35, Math.round(108*Math.min(1,(Number(p.width)||1)/Math.max(...r.parts.map(x=>Number(x.width)||1)))));
-    const rectH = large ? Math.max(70, Math.round(rectW/Math.max(.25,ratio))) : Math.max(24, Math.round(62*(Number(p.length)||1)/Math.max(...r.parts.map(x=>Number(x.length)||1))));
-    const x=(rw-rectW)/2, y=(rh-rectH)/2;
-    const qty=p.quantity>1?` × ${p.quantity}`:'';
-    const edge=p.edge?.length?`Кромка: ${p.edge.join(', ')}`:'Без кромки';
+  const maxL = Math.max(...r.parts.map(p=>Number(p.length)||1)), maxW = Math.max(...r.parts.map(p=>Number(p.width)||1));
+  host.innerHTML = list.map((p,index) => {
+    const large=Boolean(selected && index===0), rw=large?300:108, rh=large?180:62, ratio=Math.max(.12,Math.min(1,(Number(p.width)||1)/(Number(p.length)||1)));
+    const rectW=large?Math.max(100,Math.round(240*ratio)):Math.max(35,Math.round(108*(Number(p.width)||1)/maxW));
+    const rectH=large?Math.max(70,Math.round(rectW/Math.max(.25,ratio))):Math.max(24,Math.round(62*(Number(p.length)||1)/maxL));
+    const x=(rw-rectW)/2,y=(rh-rectH)/2,qty=p.quantity>1?` × ${p.quantity}`:'',edge=p.edge?.length?`Кромка: ${p.edge.join(', ')}`:'Без кромки';
     return `<button class="part-card ${large?'expanded':''}" data-part-id="${p.id}" type="button"><svg viewBox="0 0 ${rw} ${rh}" preserveAspectRatio="xMidYMid meet" aria-label="${p.name}"><rect x="${x}" y="${y}" width="${rectW}" height="${rectH}" rx="2" fill="#e1e4e7" stroke="#6e757d"/><text x="${rw/2}" y="${Math.max(14,y-7)}" text-anchor="middle" class="drawing-dim">${p.length} × ${p.width} мм</text></svg><div class="part-name">${p.name}${qty}</div><div class="part-size">${p.length} × ${p.width} × ${p.thickness} мм</div><div class="part-edge">${edge}</div></button>`;
   }).join('');
-  host.querySelectorAll('[data-part-id]').forEach(card => card.addEventListener('click', () => {
-    selectedPartId = selectedPartId === card.dataset.partId ? null : card.dataset.partId;
-    renderPartsDrawing(result);
-  }));
+  host.querySelectorAll('[data-part-id]').forEach(card => card.addEventListener('click', () => { selectedPartId=selectedPartId===card.dataset.partId?null:card.dataset.partId; renderPartsDrawing(result); }));
 }
 
 const canvas=$('#canvas');
-function resize(){ if(!renderer||!canvas)return; const w=canvas.clientWidth||1,h=canvas.clientHeight||1; renderer.setSize(w,h,false); camera.aspect=w/h; camera.updateProjectionMatrix(); }
-function box(x,y,z,px,py,pz){ const mesh=new THREE.Mesh(new THREE.BoxGeometry(x,y,z),new THREE.MeshStandardMaterial({color:0xd7dadd,roughness:.8})); mesh.position.set(px,py,pz); group.add(mesh); const lines=new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry),new THREE.LineBasicMaterial({color:0x6e757d})); lines.position.copy(mesh.position); group.add(lines); }
-function renderModel(r){
-  if(!group||!camera)return; group.clear(); if(!r.valid||r.stub)return;
-  const p=project.parameters,s=Math.max(p.width,p.height,p.depth),bodyHeight=p.height-p.floorGap,x=p.width/2,y=bodyHeight/2,t=p.thickness;
-  box(t,bodyHeight,p.depth,-x+t/2,y+p.floorGap,0); box(t,bodyHeight,p.depth,x-t/2,y+p.floorGap,0); box(p.width-2*t,t,p.depth,0,p.height-t/2,0); box(p.width-2*t,t,p.depth,0,p.floorGap+t/2,0);
-  if(p.shelf){ const shelfWidth=p.shelfRemovable ? p.depth-2*p.edgeThickness : p.depth-p.edgeThickness; const shelfLength=p.shelfRemovable ? p.width-2*t-2*getTemplate(project.template).rules.removableShelfGap-2*p.edgeThickness : p.width-2*t; const sy=p.shelfRemovable ? p.floorGap+bodyHeight/2 : (p.height+p.floorGap)/2; box(shelfLength,t,shelfWidth,0,sy,0); }
-  if(p.doors>0){ const gap=getTemplate(project.template).rules.doorGap,doorHeight=bodyHeight-2*gap,innerWidth=p.width-2*t,doorWidth=(innerWidth-2*gap-(p.doors-1)*gap)/p.doors,start=-innerWidth/2+gap+doorWidth/2; for(let i=0;i<p.doors;i++){ const dx=start+i*(doorWidth+gap); box(doorWidth,doorHeight,Math.max(4,t/2),dx,p.floorGap+gap+doorHeight/2,p.depth/2+Math.max(2,t/4)); } }
-  camera.position.set(s*1.55,s*1.1,s*1.65); camera.lookAt(0,p.height/2,0); resize();
-}
-function init3D(){ import('/vendor/three.module.js').then(module=>{ try { THREE=module; scene=new THREE.Scene(); scene.background=new THREE.Color(0xfafbfc); camera=new THREE.PerspectiveCamera(35,1,1,10000); renderer=new THREE.WebGLRenderer({antialias:true}); renderer.setPixelRatio(Math.min(devicePixelRatio,2)); canvas.appendChild(renderer.domElement); scene.add(new THREE.HemisphereLight(0xffffff,0x7d8791,2)); group=new THREE.Group(); scene.add(group); window.addEventListener('resize',resize); for(const button of document.querySelectorAll('[data-view]')) button.addEventListener('click',()=>{ const p=project.parameters,s=Math.max(p.width,p.height,p.depth); if(button.dataset.view==='front')camera.position.set(0,p.height/2,s*2.1); if(button.dataset.view==='side')camera.position.set(s*2.1,p.height/2,0); if(button.dataset.view==='top')camera.position.set(0,s*2.1,.001); if(button.dataset.view==='iso')camera.position.set(s*1.55,s*1.1,s*1.65); camera.lookAt(0,p.height/2,0); resize(); }); renderModel(result); animate(); } catch(error){ $('#modelStatus').textContent='3D недоступна — ниже показана схема деталей'; console.error('Parametrix 3D initialization failed:',error); } }).catch(error=>{ $('#modelStatus').textContent='3D недоступна — ниже показана схема деталей'; console.error('Parametrix 3D module failed to load:',error); }); }
-function animate(){ if(!renderer||!scene||!camera)return; requestAnimationFrame(animate); renderer.render(scene,camera); }
-
-renderInputs(); syncTemplateRule(); renderResult(); init3D();
+function resize(){if(!renderer||!canvas)return;const w=canvas.clientWidth||1,h=canvas.clientHeight||1;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();}
+function box(x,y,z,px,py,pz){const mesh=new THREE.Mesh(new THREE.BoxGeometry(x,y,z),new THREE.MeshStandardMaterial({color:0xd7dadd,roughness:.8}));mesh.position.set(px,py,pz);group.add(mesh);const lines=new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry),new THREE.LineBasicMaterial({color:0x6e757d}));lines.position.copy(mesh.position);group.add(lines);}
+function renderModel(r){if(!group||!camera)return;group.clear();if(!r.valid||r.stub)return;const p=project.parameters,s=Math.max(p.width,p.height,p.depth),bodyHeight=p.height-p.floorGap,x=p.width/2,y=bodyHeight/2,t=p.thickness;box(t,bodyHeight,p.depth,-x+t/2,y+p.floorGap,0);box(t,bodyHeight,p.depth,x-t/2,y+p.floorGap,0);box(p.width-2*t,t,p.depth,0,p.height-t/2,0);box(p.width-2*t,t,p.depth,0,p.floorGap+t/2,0);if(p.shelf){const shelfWidth=p.shelfRemovable?p.depth-2*p.edgeThickness:p.depth-p.edgeThickness,shelfLength=p.shelfRemovable?p.width-2*t-2*getTemplate(project.template).rules.removableShelfGap-2*p.edgeThickness:p.width-2*t,sy=p.shelfRemovable?p.floorGap+bodyHeight/2:(p.height+p.floorGap)/2;box(shelfLength,t,shelfWidth,0,sy,0);}if(p.doors>0){const gap=getTemplate(project.template).rules.doorGap,doorHeight=bodyHeight-2*gap,innerWidth=p.width-2*t,doorWidth=(innerWidth-2*gap-(p.doors-1)*gap)/p.doors,start=-innerWidth/2+gap+doorWidth/2;for(let i=0;i<p.doors;i++){const dx=start+i*(doorWidth+gap);box(doorWidth,doorHeight,Math.max(4,t/2),dx,p.floorGap+gap+doorHeight/2,p.depth/2+Math.max(2,t/4));}}camera.position.set(s*1.55,s*1.1,s*1.65);camera.lookAt(0,p.height/2,0);resize();}
+function init3D(){import('/vendor/three.module.js').then(module=>{try{THREE=module;scene=new THREE.Scene();scene.background=new THREE.Color(0xfafbfc);camera=new THREE.PerspectiveCamera(35,1,1,10000);renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));canvas.appendChild(renderer.domElement);scene.add(new THREE.HemisphereLight(0xffffff,0x7d8791,2));group=new THREE.Group();scene.add(group);window.addEventListener('resize',resize);for(const button of document.querySelectorAll('[data-view]'))button.addEventListener('click',()=>{const p=project.parameters,s=Math.max(p.width,p.height,p.depth);if(button.dataset.view==='front')camera.position.set(0,p.height/2,s*2.1);if(button.dataset.view==='side')camera.position.set(s*2.1,p.height/2,0);if(button.dataset.view==='top')camera.position.set(0,s*2.1,.001);if(button.dataset.view==='iso')camera.position.set(s*1.55,s*1.1,s*1.65);camera.lookAt(0,p.height/2,0);resize();});renderModel(result);animate();}catch(error){$('#modelStatus').textContent='3D недоступна — ниже показана схема деталей';console.error('Parametrix 3D initialization failed:',error);}}).catch(error=>{$('#modelStatus').textContent='3D недоступна — ниже показана схема деталей';console.error('Parametrix 3D module failed to load:',error);});}
+function animate(){if(!renderer||!scene||!camera)return;requestAnimationFrame(animate);renderer.render(scene,camera);}
+renderInputs();syncTemplateRule();renderResult();init3D();
