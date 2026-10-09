@@ -180,6 +180,26 @@ export function calculate(project) {
     parts.push(part('door','Дверь',p.doors,doorWidth,doorHeight,p.thickness,['R-005','R-006'],{edge:['left','right','front','back'],doorGap:gap}));
   }
 
+  // Keep calculated defaults separate from explicit user overrides. Overrides are
+  // keyed by part id and edge name (left/right/front/back); false removes an
+  // automatically calculated edge, true adds one.
+  const edgeOverrides = project.edgeOverrides && typeof project.edgeOverrides === 'object'
+    ? project.edgeOverrides : {};
+  for (const item of parts) {
+    const calculatedEdge = [...item.edge];
+    const overrides = edgeOverrides[item.id] && typeof edgeOverrides[item.id] === 'object'
+      ? edgeOverrides[item.id] : {};
+    const finalEdges = new Set(calculatedEdge);
+    for (const [edgeName, enabled] of Object.entries(overrides)) {
+      if (!['left', 'right', 'front', 'back'].includes(edgeName)) continue;
+      if (enabled === true) finalEdges.add(edgeName);
+      else if (enabled === false) finalEdges.delete(edgeName);
+    }
+    item.calculatedEdge = calculatedEdge;
+    item.edgeOverrides = { ...overrides };
+    item.edge = ['left', 'right', 'front', 'back'].filter(edgeName => finalEdges.has(edgeName));
+  }
+
   trace.push({id:'R-007',target:'edgeRules',formula:'по взаимному расположению деталей',inputs:{},result:'автоматически',explanation:'Кромка определяется для каждой детали отдельно: по назначению детали и по тому, закрывается ли её торец сопрягаемой плоскостью.'});
   const assembly = buildAssembly(parts, p, template);
   return {valid:true,schemaVersion:SCHEMA_VERSION,rulesVersion:RULES_VERSION,template:template.id,templateName:template.name,bounds:{width:p.width,height:p.height,depth:p.depth},parts,assembly,warnings:validation.warnings,trace,rules:{doorGap:template.rules.doorGap,removableShelfGap:template.rules.removableShelfGap,edgeThickness:p.edgeThickness}};
