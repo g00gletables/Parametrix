@@ -215,8 +215,9 @@ test('CT-02: при дверях столешница доходит до лиц
     const topFront = top.position.z + top.size.z / 2;
     const doorFront = Math.max(...r.assembly.instances.filter(i => i.partId === 'door').map(i => i.position.z + i.size.z / 2));
     assert.equal(topFront, doorFront, `столешница накрывает фасад, doors=${doors}`);
-    assert.equal(topFront, r.bounds.depth / 2 + r.rules.doorStandoff + 16, 'корпус + отступ + толщина двери');
-    assert.equal(r.overall.depth, r.bounds.depth + r.rules.doorStandoff + 16);
+    // Фасад вписан в габарит: его лицевая плоскость — это передняя плоскость изделия.
+    assert.equal(topFront, r.bounds.depth / 2, 'лицевая плоскость изделия');
+    assert.equal(r.overall.depth, r.bounds.depth, 'глубина изделия остаётся заданной');
     // Дверь не упирается в столешницу: между ними остаётся зазор R-005.
     const doorTop = Math.max(...r.assembly.instances.filter(i => i.partId === 'door').map(i => i.position.y + i.size.y / 2));
     assert.equal(r.rules.carcassTop - doorTop, r.rules.doorGap);
@@ -226,10 +227,10 @@ test('CT-02: при дверях столешница доходит до лиц
 test('CT-03: свесы отсчитываются от фасада и увеличивают общий габарит', () => {
   const r = calculate(project({ doors: 2, topOverhangSide: 20, topOverhangFront: 30 }));
   const top = r.assembly.instances.find(i => i.id === 'top-1');
-  assert.deepEqual(top.size, { x: 840, y: 16, z: 30 + 18 + 450 });
+  assert.deepEqual(top.size, { x: 840, y: 16, z: 450 + 30 });
   assert.equal(r.overall.width, 840);
-  assert.equal(r.overall.depth, 450 + 18 + 30);
-  // Без дверей свес спереди отсчитывается от корпуса.
+  assert.equal(r.overall.depth, 450 + 30, 'глубина + свес спереди');
+  // Без дверей свес спереди отсчитывается от той же передней плоскости.
   const plain = calculate(project({ topOverhangFront: 30 }));
   assert.equal(plain.overall.depth, 480);
 });
@@ -265,7 +266,8 @@ test('EX-01: CSV содержит заголовок и по строке на �
   const lines = exportCsv(result).split('\r\n');
   assert.equal(lines.length, result.parts.length + 1);
   assert.match(lines[0], /^"ID детали";"Название"/);
-  assert.match(lines[1], /^"plinth";"Цоколь";"1";"696";"346";"16";"ЛДСП";"left, right, front, back";"";"OK"$/);
+  // Цоколь утоплен на 50 мм с каждой стороны корпуса: 450 − 18 (фасад) − 2·50 − 2·2 кромки.
+  assert.match(lines[1], /^"plinth";"Цоколь";"1";"696";"328";"16";"ЛДСП";"left, right, front, back";"";"OK"$/);
 });
 
 test('EX-02: кавычки в значениях экранируются', () => {
@@ -328,7 +330,7 @@ test('AS-04: две двери дают два отдельных экземпл
   for (const d of doors) {
     assert.deepEqual(d.size, { x: 397, y: 664, z: 16 });
     assert.equal(d.thicknessAxis, 'z');
-    assert.equal(d.position.z, 235, 'дверь отнесена от корпуса на 2 мм и имеет толщину 16 мм');
+    assert.equal(d.position.z, 217, 'дверь занимает передние 16 мм габарита: 225 − 8');
   }
   assert.equal(instanceById(calculate(project({ doors: 1 })), 'door-1').position.x, 0);
 });
@@ -604,22 +606,23 @@ test('DR-05: фасады с зазорами дают ровно наружну
   }
 });
 
-test('DR-06: фасад отнесён от корпуса, глубина корпуса при этом не меняется', () => {
+test('DR-06: фасад вписан в заданную глубину, корпус уступает ему место', () => {
   const r = calculate(project({ doors: 1 }));
   const door = r.assembly.instances.find(i => i.partId === 'door');
   // Передняя плоскость корпуса — это боковина: столешница с прошлого изменения выходит за неё,
   // поэтому мерить по ней больше нельзя.
-  const carcassFront = Math.max(...r.assembly.instances
-    .filter(i => ['side-left', 'side-right', 'bottom'].includes(i.partId))
-    .map(i => i.position.z + i.size.z / 2));
+  const carcass = r.assembly.instances.filter(i => ['side-left', 'side-right', 'bottom'].includes(i.partId));
+  const carcassFront = Math.max(...carcass.map(i => i.position.z + i.size.z / 2));
   assert.equal(door.position.z - door.size.z / 2 - carcassFront, r.rules.doorStandoff, 'отступ фасада от передней плоскости корпуса');
   const depth = list => {
     const z = list.map(i => [i.position.z - i.size.z / 2, i.position.z + i.size.z / 2]);
     return Math.max(...z.map(a => a[1])) - Math.min(...z.map(a => a[0]));
   };
-  const carcass = r.assembly.instances.filter(i => !['door', 'top'].includes(i.partId));
-  assert.equal(depth(carcass), r.bounds.depth, 'корпус остаётся в заданной глубине');
-  assert.equal(depth(r.assembly.instances), r.bounds.depth + r.rules.doorStandoff + 16, 'фасад добавляется спереди');
+  // Корпус короче ровно на отступ и толщину двери — габарит изделия не меняется.
+  assert.equal(depth(carcass), r.bounds.depth - r.rules.doorStandoff - 16, 'корпус уступает место фасаду');
+  assert.equal(r.rules.carcassDepth, 432);
+  assert.equal(depth(r.assembly.instances), r.bounds.depth, 'изделие остаётся в заданной глубине');
+  assert.equal(door.position.z + door.size.z / 2, r.bounds.depth / 2, 'лицевая плоскость фасада — передняя плоскость изделия');
 });
 
 test('DR-07: зазоры и отступ берутся из правил шаблона, а не зашиты в расчёт', () => {
@@ -633,7 +636,12 @@ test('DR-07: зазоры и отступ берутся из правил ша�
     assert.equal(doors[0].position.x - doors[0].size.x / 2 + half, 3, 'боковой зазор');
     assert.equal(half - (doors[1].position.x + doors[1].size.x / 2), 3, 'боковой зазор');
     assert.equal(doors[1].position.x - doors[1].size.x / 2 - (doors[0].position.x + doors[0].size.x / 2), 5, 'зазор между дверями');
-    assert.equal(doors[0].position.z - doors[0].size.z / 2 - r.bounds.depth / 2, 4, 'отступ');
+    // Фасад стоит в передних T мм габарита: отступ остаётся между ним и передней плоскостью корпуса.
+    const carcassFront = Math.max(...r.assembly.instances
+      .filter(i => ['side-left', 'side-right', 'bottom'].includes(i.partId))
+      .map(i => i.position.z + i.size.z / 2));
+    assert.equal(doors[0].position.z - doors[0].size.z / 2 - carcassFront, 4, 'отступ');
+    assert.equal(doors[0].position.z + doors[0].size.z / 2, r.bounds.depth / 2, 'фасад вписан в габарит');
   } finally {
     Object.assign(rules, saved);
   }
@@ -682,17 +690,19 @@ test('BP-01: стенка «в нахлёст» закрывает задние 
   assert.equal(back.length, 796); // 800 − 2·2 мм кромки
   assert.equal(back.width, 666);  // корпус 668 − 2 мм кромки снизу, сверху кромка не нужна
   assert.equal(back.thickness, 16);
-  // Боковины и дно сохраняют полную глубину, но задний торец у них закрыт.
+  // Корпус уступает стенке задние 16 мм габарита, но задний торец у него закрыт.
+  assert.equal(r.rules.carcassDepth, 434);
   for (const id of ['side-left', 'side-right', 'bottom']) {
     const part = partById(r, id);
     assert.ok(!part.edge.includes('back'), `${id}: задний торец должен быть закрыт стенкой`);
     assert.equal(part.calculatedEdge.includes('back'), false);
-    assert.equal(part.width, 448, `${id}: кромка только спереди`);
+    assert.equal(part.width, 432, `${id}: 434 − 2 мм кромки спереди`);
   }
   // Столешница лежит выше стенки, поэтому её задний торец остаётся видимым.
   assert.ok(partById(r, 'top').edge.includes('back'));
-  // Стенка снаружи задней плоскости — общая глубина растёт на её толщину.
-  assert.equal(r.overall.depth, 450 + 16);
+  // Стенка занимает задние 16 мм внутри габарита: общая глубина остаётся заданной.
+  assert.equal(r.overall.depth, 450);
+  assert.equal(partById(r, 'top').width, 446, 'столешница перекрывает весь габарит по глубине');
 });
 
 test('BP-02: оргалит тоньше корпуса и работает по тем же правилам', () => {
@@ -701,22 +711,31 @@ test('BP-02: оргалит тоньше корпуса и работает по
   assert.equal(back.material, 'Оргалит');
   assert.equal(back.thickness, 5);
   assert.equal(r.rules.backPanelThickness, 5);
-  assert.equal(back.length, 796);
-  assert.equal(back.width, 666, 'сверху стенку закрывает столешница');
-  assert.equal(partById(r, 'top').width, 451, 'столешница накрывает стенку: 450 + 5 − 2·2 мм кромки');
-  assert.equal(r.overall.depth, 450 + 5, 'общая глубина растёт на толщину оргалита');
-  assert.equal(partById(r, 'side-left').width, 448);
+  // Оргалит кромкой не закрывают: в раскрой идёт полный размер детали.
+  assert.deepEqual(back.edge, [], 'оргалиту кромка не назначается');
+  assert.equal(back.bandable, false);
+  assert.equal(back.length, 800, 'без вычета кромки');
+  assert.equal(back.width, 668, 'без вычета кромки: корпус 668 мм по высоте');
+  assert.equal(partById(r, 'top').width, 446, 'столешница перекрывает весь габарит');
+  assert.equal(r.overall.depth, 450, 'изделие остаётся в заданной глубине');
+  assert.equal(r.rules.carcassDepth, 445, 'корпус уступает стенке 5 мм');
+  assert.equal(partById(r, 'side-left').width, 443, '445 − 2 мм кромки спереди');
 });
 
-test('BP-03: способ установки меняет общую глубину изделия', () => {
+test('BP-03: изделие остаётся в заданной глубине при любом способе установки', () => {
   for (const material of ['body', 'hardboard']) {
     const overlay = calculate(project({ backPanel: material, backPanelMount: 'overlay' }));
     const inset = calculate(project({ backPanel: material, backPanelMount: 'inset' }));
     const none = calculate(project({ backPanel: 'none' }));
+    const tb = overlay.rules.backPanelThickness;
     // Толщину берём из результата: у варианта «тот же материал» она равна толщине корпуса.
-    assert.equal(overlay.overall.depth, 450 + overlay.rules.backPanelThickness, `нахлёст ${material}`);
+    assert.equal(overlay.overall.depth, 450, `нахлёст ${material}: габарит не меняется`);
     assert.equal(inset.overall.depth, 450, `внутрь ${material}: габарит не меняется`);
     assert.equal(none.overall.depth, 450);
+    // Меняется только корпус: в нахлёст стенка забирает задние tb мм, внутри — нет.
+    assert.equal(overlay.rules.carcassDepth, 450 - tb, `нахлёст ${material}`);
+    assert.equal(inset.rules.carcassDepth, 450, `внутрь ${material}`);
+    assert.equal(none.rules.carcassDepth, 450);
   }
   assert.equal(calculate(project({ backPanel: 'body' })).rules.backPanelThickness, 16);
   assert.equal(calculate(project({ backPanel: 'hardboard' })).rules.backPanelThickness, 5);
@@ -727,8 +746,10 @@ test('BP-04: неизвестный материал отклоняется, с�
   const tooThick = calculate(project({ depth: 10, backPanel: 'body', backPanelMount: 'inset' }));
   assert.equal(tooThick.valid, false);
   assert.ok(tooThick.warnings.some(w => w.code === 'BACK_PANEL_TOO_THICK'), tooThick.warnings.map(w => w.code).join(','));
-  // В нахлёсте стенка снаружи, поэтому та же глубина допустима.
-  assert.equal(calculate(project({ depth: 10, backPanel: 'body', backPanelMount: 'overlay' })).valid, true);
+  // В нахлёсте стенка снаружи, но она всё равно забирает глубину из заданного габарита.
+  const narrow = calculate(project({ depth: 10, backPanel: 'body', backPanelMount: 'overlay' }));
+  assert.equal(narrow.valid, false);
+  assert.ok(narrow.warnings.some(w => w.code === 'DEPTH_TOO_SMALL'), narrow.warnings.map(w => w.code).join(','));
   const badMount = calculate(project({ backPanel: 'body', backPanelMount: 'внахлёст' }));
   assert.equal(badMount.valid, false);
   assert.ok(badMount.warnings.some(w => w.code === 'INVALID_BACK_MOUNT'));
@@ -741,12 +762,16 @@ test('BP-05: установка внутрь прячет стенку и уко
   assert.deepEqual(back.edge, [], 'стенка со всех сторон закрыта соседями — кромка не нужна');
   assert.equal(back.length, 768, 'между боковинами');
   assert.ok(partById(inset, 'side-left').edge.includes('back'), 'задний торец боковины снова открыт');
+  // Стенка занимает задние 5 мм и в нахлёсте, и внутри, поэтому полка короче в обоих случаях.
+  const none = calculate(project({ shelfCount: 1 }));
+  const shelfNone = partById(none, 'shelf').width;
   const shelfOverlay = partById(overlay, 'shelf').width;
   const shelfInset = partById(inset, 'shelf').width;
-  assert.equal(shelfOverlay - shelfInset, 5, 'полка упирается в стенку и укорачивается на её толщину');
-  // В нахлёсте стенка стоит за задней плоскостью и полку не трогает: 450 − 2 мм кромки спереди.
-  assert.equal(shelfOverlay, 448);
-  // Внутри полка доходит только до стенки: 450 − 5 − 2 мм кромки спереди.
+  assert.equal(none.rules.shelfDepthAvailable, 450, 'без стенки полка идёт на всю глубину');
+  assert.equal(overlay.rules.shelfDepthAvailable, 445, 'полка упирается в стенку');
+  assert.equal(inset.rules.shelfDepthAvailable, 445, 'при установке внутрь — то же самое');
+  assert.equal(shelfNone, 446, '450 − 2·2 мм кромки спереди и сзади');
+  assert.equal(shelfOverlay, 443, '445 − 2 мм кромки спереди, сзади закрыто стенкой');
   assert.equal(shelfInset, 443);
 });
 
@@ -758,7 +783,8 @@ test('CT-05: столешница накрывает заднюю стенку �
     const back = instanceById(r, 'back-1');
     // Задний край столешницы совпадает с задней плоскостью стенки — она вся под столешницей.
     assert.equal(top.position.z - top.size.z / 2, back.position.z - back.size.z / 2, `${backPanel}: задняя плоскость`);
-    assert.equal(top.size.z, r.bounds.depth + tb, `${backPanel}: глубина столешницы = корпус + стенка`);
+    assert.equal(top.size.z, r.bounds.depth, `${backPanel}: столешница перекрывает весь габарит по глубине`);
+    assert.equal(r.overall.depth, r.bounds.depth, `${backPanel}: изделие остаётся в заданной глубине`);
     assert.equal(top.position.y - top.size.y / 2, back.position.y + back.size.y / 2, `${backPanel}: стенка упирается в низ столешницы`);
     // Верхний торец стенки закрыт столешницей — кромка там не нужна.
     const topEdge = partById(r, 'back').edges.find(e => e.side === 'top');
@@ -766,7 +792,10 @@ test('CT-05: столешница накрывает заднюю стенку �
     assert.deepEqual(topEdge.closedBy, ['Столешница']);
     assert.ok(!partById(r, 'back').edge.includes('top'));
     // Снизу и с боков стенка по-прежнему открыта.
-    assert.ok(partById(r, 'back').edge.includes('bottom'));
+    // Снизу стенка открыта: кромка по ней нужна, если материал кромится (у оргалита — нет).
+    assert.equal(partById(r, 'back').edges.find(e => e.side === 'bottom').closed, false);
+    if (r.rules.backPanelBandable) assert.ok(partById(r, 'back').edge.includes('bottom'));
+    else assert.deepEqual(partById(r, 'back').edge, [], 'оргалит не кромится');
   }
   // Без стенки столешница остаётся по глубине корпуса.
   const plain = calculate(project());
@@ -930,4 +959,77 @@ test('DM-06: трассировка объясняет установку фас
   const overlay = calculate(project({ doors: 1 }));
   assert.match(overlay.trace.find(t => t.id === 'R-016').explanation, /накладная/i);
   assert.equal(overlay.trace.find(t => t.id === 'R-016').result, 'Накладная — на корпус');
+});
+
+test('OB-01: изделие остаётся в заданном габарите при любой комплектации', () => {
+  const combos = [{}, { backPanel: 'hardboard' }, { backPanel: 'body' }, { backPanel: 'hardboard', backPanelMount: 'inset' },
+    { doors: 1 }, { doors: 2 }, { doors: 2, doorMount: 'inset' },
+    { backPanel: 'hardboard', doors: 2, shelfCount: 2 }, { topOverhangFront: 30, doors: 1 }];
+  for (const overrides of combos) {
+    const r = calculate(project(overrides));
+    assert.equal(r.valid, true, JSON.stringify(overrides));
+    const front = r.bounds.depth / 2 + (overrides.topOverhangFront ?? 0);
+    assert.equal(r.overall.depth, r.bounds.depth + (overrides.topOverhangFront ?? 0), JSON.stringify(overrides));
+    assert.equal(r.overall.width, r.bounds.width, JSON.stringify(overrides));
+    assert.equal(r.overall.height, r.bounds.height, JSON.stringify(overrides));
+    // Ни одна деталь не выходит за заднюю и переднюю плоскости изделия.
+    for (const i of r.assembly.instances) {
+      assert.ok(i.position.z - i.size.z / 2 >= -r.bounds.depth / 2 - 1e-9, `${JSON.stringify(overrides)}: ${i.id} вылез назад`);
+      assert.ok(i.position.z + i.size.z / 2 <= front + 1e-9, `${JSON.stringify(overrides)}: ${i.id} вылез вперёд`);
+    }
+  }
+});
+
+test('OB-02: корпус уступает место тому, что выступает за него', () => {
+  assert.equal(calculate(project()).rules.carcassDepth, 450, 'пустой корпус во всю глубину');
+  assert.equal(calculate(project({ backPanel: 'hardboard' })).rules.carcassDepth, 445, 'стенка в нахлёст забирает 5 мм');
+  assert.equal(calculate(project({ backPanel: 'hardboard', backPanelMount: 'inset' })).rules.carcassDepth, 450, 'стенка внутри корпуса');
+  assert.equal(calculate(project({ doors: 1 })).rules.carcassDepth, 432, 'накладной фасад: 450 − 2 − 16');
+  assert.equal(calculate(project({ doors: 1, doorMount: 'inset' })).rules.carcassDepth, 450, 'вкладной фасад сидит в проёме');
+  assert.equal(calculate(project({ backPanel: 'hardboard', doors: 2 })).rules.carcassDepth, 427, 'стенка 5 + фасад 18');
+  assert.equal(calculate(project({ backPanel: 'hardboard', backPanelMount: 'inset', doors: 2 })).rules.carcassDepth, 432);
+});
+
+test('OB-03: глубина меньше суммы выступающих элементов отклоняется', () => {
+  const r = calculate(project({ depth: 20, backPanel: 'body', doors: 1 }));
+  assert.equal(r.valid, false);
+  const error = r.warnings.find(w => w.code === 'DEPTH_TOO_SMALL');
+  assert.ok(error, r.warnings.map(w => w.code).join(','));
+  assert.match(error.message, /задняя стенка 16 мм/);
+  assert.match(error.message, /накладной фасад 18 мм/);
+  // Корпусу остаётся слишком мало: кромка по обоим торцам съедает остаток.
+  const thin = calculate(project({ depth: 35, backPanel: 'body', doors: 1 }));
+  assert.equal(thin.valid, false);
+  assert.ok(thin.warnings.some(w => w.code === 'PART_DOES_NOT_FIT'), thin.warnings.map(w => w.code).join(','));
+  assert.equal(calculate(project({ depth: 40, backPanel: 'body', doors: 1 })).valid, true);
+});
+
+test('BP-06: оргалит не кромится, ЛДСП кромится', () => {
+  const hardboard = calculate(project({ backPanel: 'hardboard' }));
+  const body = calculate(project({ backPanel: 'body' }));
+  assert.equal(hardboard.rules.backPanelBandable, false);
+  assert.equal(body.rules.backPanelBandable, true);
+  assert.equal(partById(hardboard, 'back').bandable, false);
+  assert.deepEqual(partById(hardboard, 'back').edge, [], 'оргалиту кромка не назначается');
+  assert.deepEqual(partById(body, 'back').edge, ['left', 'right', 'bottom'], 'ЛДСП кромится по открытым торцам');
+  // Размер в раскрой у оргалита не уменьшается на кромку.
+  assert.equal(partById(hardboard, 'back').length - partById(body, 'back').length, 4, '800 против 796');
+  assert.equal(partById(hardboard, 'back').width - partById(body, 'back').width, 2, '668 против 666');
+  // Ручная правка не включает кромку на материал, который её не держит.
+  const forced = calculate({ ...project({ backPanel: 'hardboard' }), edgeOverrides: { back: { left: true, right: true } } });
+  assert.deepEqual(partById(forced, 'back').edge, [], 'правило материала сильнее ручной правки');
+  assert.ok(partById(forced, 'back').edges.every(e => e.overridden === false));
+  assert.ok(partById(forced, 'back').edges.every(e => /не кромится/.test(e.reason)));
+});
+
+test('OB-04: в трассировке видно, что габарит выдержан', () => {
+  const r = calculate(project({ backPanel: 'hardboard', doors: 1 }));
+  const entry = r.trace.find(t => t.id === 'R-018');
+  assert.equal(entry.target, 'overall');
+  assert.equal(entry.result, 'корпус 427 мм из 450 мм');
+  assert.match(entry.explanation, /задняя стенка 5 мм/);
+  assert.match(entry.explanation, /накладной фасад 18 мм/);
+  assert.match(entry.explanation, /внешний габарит/);
+  const empty = calculate(project()).trace.find(t => t.id === 'R-018');
+  assert.equal(empty.result, 'корпус 450 мм из 450 мм');
 });

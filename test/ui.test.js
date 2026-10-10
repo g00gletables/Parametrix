@@ -128,12 +128,16 @@ await test('UI-09: задняя стенка появляется в специ�
   select.value = 'hardboard';
   select.dispatchEvent(new window.Event('change', { bubbles: true }));
   assert.equal(rowOf('Задняя стенка (оргалит)').cells[4].textContent, 'Оргалит');
-  assert.equal(sizeOf('Задняя стенка (оргалит)'), '896 × 666', 'сверху стенку закрывает столешница — кромка только снизу');
+  // Оргалит не кромится вообще: в раскрой идёт полный размер, без вычета кромки.
+  assert.equal(sizeOf('Задняя стенка (оргалит)'), '900 × 668');
   const backBox = boxOf('Боковина левая', 'back');
   assert.equal(backBox.checked, false, 'задний торец закрыт стенкой — кромка снята автоматически');
   assert.equal(backBox.disabled, false, 'оператор по-прежнему может вернуть её вручную');
-  assert.equal(sizeOf('Столешница'), '896 × 451', 'столешница накрывает стенку «в нахлёст»: 450 + 5 − 2·2');
-  assert.equal(sizeOf('Полка'), '868 × 448', 'полка доходит до стенки и кромится только спереди');
+  assert.equal(sizeOf('Столешница'), '896 × 446', 'столешница перекрывает весь габарит по глубине');
+  assert.equal(sizeOf('Полка'), '868 × 443', 'полка упирается в стенку: 450 − 5 − 2 мм кромки спереди');
+  // У оргалита чекбоксы кромки недоступны: материал её не держит.
+  assert.equal(boxOf('Задняя стенка (оргалит)', 'left').disabled, true);
+  assert.equal(boxOf('Задняя стенка (оргалит)', 'left').checked, false);
   assert.equal($('#backMountRow').hidden, false, 'появился выбор способа установки');
 });
 
@@ -169,7 +173,7 @@ await test('UI-13: свесы столешницы задаются отдель
   side.dispatchEvent(new window.Event('input', { bubbles: true }));
   front.value = '30';
   front.dispatchEvent(new window.Event('input', { bubbles: true }));
-  assert.equal(sizeOf('Столешница'), '936 × 481', '900 + 2·20 и 450 + 5 (стенка) + 30, минус 2·2 мм кромки');
+  assert.equal(sizeOf('Столешница'), '936 × 476', '900 + 2·20 и 450 + 30, минус 2·2 мм кромки');
 });
 
 await test('UI-14: установка стенки внутрь корпуса укорачивает полку', () => {

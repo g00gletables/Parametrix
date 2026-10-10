@@ -9,9 +9,10 @@ export { PRODUCT_TEMPLATES, TEMPLATE_ORDER };
 
 // Варианты задней стенки. 'body' — та же толщина, что и корпус.
 export const BACK_PANELS = {
-  none: { id: 'none', name: 'Нет', material: null, thickness: 0 },
-  body: { id: 'body', name: 'Задняя стенка', material: 'ЛДСП', thickness: 'body' },
-  hardboard: { id: 'hardboard', name: 'Задняя стенка (оргалит)', material: 'Оргалит', thickness: 5 }
+  none: { id: 'none', name: 'Нет', material: null, thickness: 0, bandable: false },
+  body: { id: 'body', name: 'Задняя стенка', material: 'ЛДСП', thickness: 'body', bandable: true },
+  // Оргалит кромкой не закрывают: он тоньше корпуса и ставится в паз или на гвозди.
+  hardboard: { id: 'hardboard', name: 'Задняя стенка (оргалит)', material: 'Оргалит', thickness: 5, bandable: false }
 };
 // «overlay» — стенка снаружи задней плоскости: корпус и полки сохраняют полную глубину,
 // а общая глубина изделия растёт на её толщину. «inset» — стенка внутри, зажата между боковинами,
@@ -132,48 +133,51 @@ function buildInstances(p, template, g) {
   const back = g.backThickness;
   const inset = g.backMount === 'inset';
   const insetDoors = p.doors > 0 && g.doorMount === 'inset';
-  // «В нахлёст» — стенка накладывается на заднюю плоскость снаружи, корпус сохраняет полную глубину.
-  // «Внутрь» — стенка между боковинами, дном и столешницей, поэтому полка упирается в неё и короче на tb.
-  const zInteriorBack = inset && back > 0 ? -halfD + back : -halfD;
-  // Вкладная дверь входит в проём и занимает его передние T мм, поэтому внутреннее
-  // пространство — и полка — заканчиваются перед ней, а не у лицевой плоскости корпуса.
-  const zInteriorFront = insetDoors ? halfD - T : halfD;
+  // W × H × D — это внешний габарит готового изделия, а не только корпуса. Всё, что выступает
+  // за корпус — задняя стенка «в нахлёст» и накладной фасад с отступом, — забирает глубину у
+  // самого корпуса, а не добавляет её к габариту: изделие обязано вписаться в заданный размер.
+  const zRear = -halfD, zFront = halfD;
+  // Стенка «в нахлёст» стоит снаружи корпуса и забирает задние tb мм габарита; стенка «внутрь»
+  // располагается в самом корпусе, поэтому его глубину не трогает.
+  const zCarcassBack = !inset && back > 0 ? zRear + back : zRear;
+  const zCarcassFront = p.doors > 0 && !insetDoors ? zFront - (template.rules.doorStandoff + T) : zFront;
+  // Внутреннее пространство: от задней стенки (она занимает задние tb мм) до передней плоскости
+  // корпуса или до вкладной двери, которая сидит в проёме и занимает его передние T мм.
+  const zInteriorBack = back > 0 ? zRear + back : zRear;
+  const zInteriorFront = insetDoors ? zCarcassFront - T : zCarcassFront;
   const list = [];
 
   // Цоколь утоплен на recess со всех сторон — получается выемка, за которую удобно браться.
   // По высоте он равен зазору от пола, а не толщине материала: изделие должно стоять на нужной высоте.
   const recess = g.plinthRecess;
-  if (C > 0 && halfW - recess > 0 && halfD - recess > 0) {
+  const plinthBack = zCarcassBack + recess, plinthFront = zCarcassFront - recess;
+  if (C > 0 && halfW - recess > 0 && plinthFront - plinthBack > 0) {
     list.push(instance('plinth-1', 'plinth', 'Цоколь',
-      [-(halfW - recess), 0, -(halfD - recess)], [halfW - recess, C, halfD - recess], C, { material: 'ЛДСП' }));
+      [-(halfW - recess), 0, plinthBack], [halfW - recess, C, plinthFront], C, { material: 'ЛДСП' }));
   }
 
-  list.push(instance('side-left-1', 'side-left', 'Боковина левая', [-halfW, C, -halfD], [-halfW + T, carcassTop, halfD], T));
-  list.push(instance('side-right-1', 'side-right', 'Боковина правая', [halfW - T, C, -halfD], [halfW, carcassTop, halfD], T));
-  list.push(instance('bottom-1', 'bottom', 'Дно', [-innerHalf, C, -halfD], [innerHalf, C + T, halfD], T));
+  list.push(instance('side-left-1', 'side-left', 'Боковина левая', [-halfW, C, zCarcassBack], [-halfW + T, carcassTop, zCarcassFront], T));
+  list.push(instance('side-right-1', 'side-right', 'Боковина правая', [halfW - T, C, zCarcassBack], [halfW, carcassTop, zCarcassFront], T));
+  list.push(instance('bottom-1', 'bottom', 'Дно', [-innerHalf, C, zCarcassBack], [innerHalf, C + T, zCarcassFront], T));
 
-  // Столешница лежит поверх корпуса и фасадов. При закрытых дверях её передний край доходит
-  // до лицевой плоскости фасада (корпус + отступ + толщина двери), иначе она оставалась бы
-  // по глубине корпуса и двери торчали из-под неё. Свес спереди отсчитывается уже от фасада.
-  // Вкладная дверь сидит в проёме, поэтому лицевая плоскость фасада — это плоскость корпуса.
-  const facadeFront = p.doors > 0 ? (insetDoors ? halfD : halfD + template.rules.doorStandoff + T) : halfD;
-  // Сзади столешница закрывает всё, что под ней: при стенке «в нахлёст» её задний край доходит
-  // до задней плоскости стенки, поэтому верхний торец стенки закрыт и кромка там не нужна.
-  const topBack = !inset && back > 0 ? -halfD - back : -halfD;
+  // Столешница накрывает изделие целиком: от задней плоскости (вместе со стенкой «в нахлёст»)
+  // до лицевой плоскости фасада. Свесы задаёт оператор, они добавляются к габариту.
   list.push(instance('top-1', 'top', 'Столешница',
-    [-(halfW + g.topOverhangSide), carcassTop, topBack],
-    [halfW + g.topOverhangSide, carcassTop + T, facadeFront + g.topOverhangFront], T));
+    [-(halfW + g.topOverhangSide), carcassTop, zRear],
+    [halfW + g.topOverhangSide, carcassTop + T, zFront + g.topOverhangFront], T));
 
   if (back > 0) {
+    // Задние tb мм габарита занимает стенка — и при установке внутрь, и при установке в нахлёст.
+    // Разница в том, внутри она или снаружи: внутри уже по ширине и между дном и столешницей.
     list.push(inset
-      ? instance('back-1', 'back', g.backName, [-innerHalf, C + T, -halfD], [innerHalf, carcassTop, -halfD + back], back, { material: g.backMaterial })
-      : instance('back-1', 'back', g.backName, [-halfW, C, -halfD - back], [halfW, carcassTop, -halfD], back, { material: g.backMaterial }));
+      ? instance('back-1', 'back', g.backName, [-innerHalf, C + T, zRear], [innerHalf, carcassTop, zRear + back], back, { material: g.backMaterial, bandable: g.backBandable })
+      : instance('back-1', 'back', g.backName, [-halfW, C, zRear], [halfW, carcassTop, zRear + back], back, { material: g.backMaterial, bandable: g.backBandable }));
   }
 
   const gap = p.shelfRemovable ? template.rules.removableShelfGap : 0;
   g.shelfCentres.forEach((centre, index) => {
     const y0 = centre - T / 2;
-    // Полка идёт от задней плоскости вперёд на заданную глубину (R-017), а не всегда на всю.
+    // Полка идёт от задней плоскости внутреннего пространства вперёд на заданную глубину (R-017).
     list.push(instance(`shelf-${index + 1}`, 'shelf', p.shelfRemovable ? 'Полка съёмная' : 'Полка',
       [-innerHalf + gap, y0, zInteriorBack], [innerHalf - gap, y0 + T, zInteriorBack + g.shelfDepth], T,
       { shelfRemovable: p.shelfRemovable, occurrence: index + 1, shelfDepth: g.shelfDepth }));
@@ -192,8 +196,8 @@ function buildInstances(p, template, g) {
       : (p.width - 2 * doorGap - (p.doors - 1) * between) / p.doors;
     const x0 = insetDoors ? -innerHalf + doorGap : -halfW + doorGap;
     const y0 = insetDoors ? C + T + doorGap : C + doorGap;
-    // Вкладная дверь утоплена: её лицевая плоскость вровень с передней плоскостью корпуса.
-    const z0 = insetDoors ? halfD - T : halfD + template.rules.doorStandoff;
+    // Оба фасада занимают передние T мм габарита: лицевая плоскость изделия — это их плоскость.
+    const z0 = zFront - T;
     for (let i = 0; i < p.doors; i++) {
       const x = x0 + i * (doorWidth + between);
       list.push(instance(`door-${i + 1}`, 'door', 'Дверь',
@@ -202,6 +206,7 @@ function buildInstances(p, template, g) {
   }
   return list;
 }
+
 
 // R-012: зона полок — между правилом «от низа» и низом столешницы минус правило «от верха».
 export function shelfZone(parameters, rules) {
@@ -343,12 +348,14 @@ function computeBanding(instances, edgeThickness) {
 }
 
 // R-011: ручное переопределение накладывается на рассчитанное значение и не затирает его.
-function applyOverrides(records, partOverride) {
+// Материал, который не кромится (оргалит), не получает кромку ни по расчёту, ни вручную.
+function applyOverrides(records, partOverride, bandable = true) {
   for (const r of records) {
-    r.calculated = !r.closed;
+    r.calculated = !r.closed && bandable;
     const manual = partOverride?.[r.side];
-    r.overridden = typeof manual === 'boolean' && manual !== r.calculated;
-    r.banded = typeof manual === 'boolean' ? manual : r.calculated;
+    r.overridden = bandable && typeof manual === 'boolean' && manual !== r.calculated;
+    r.banded = bandable && typeof manual === 'boolean' ? manual : r.calculated;
+    if (!bandable) r.reason = `${r.reason} Материал не кромится — кромка не назначается.`;
     if (r.overridden) {
       r.reason = `${r.reason} Вручную ${r.banded ? 'назначена' : 'снята'} оператором.`;
     }
@@ -361,7 +368,8 @@ function derivePartSpecs(instances, banding, edgeThickness, overrides = {}) {
   const specs = new Map();
   for (const inst of instances) {
     if (specs.has(inst.partId)) continue;
-    const records = applyOverrides(banding.get(inst.id), overrides[inst.partId]);
+    const bandable = inst.bandable !== false;
+    const records = applyOverrides(banding.get(inst.id), overrides[inst.partId], bandable);
     const { lengthAxis, widthAxis } = inPlaneAxes(inst.thicknessAxis);
     const shrink = { x: 0, y: 0, z: 0 };
     for (const r of records) if (r.banded) shrink[r.axis] += edgeThickness;
@@ -375,7 +383,7 @@ function derivePartSpecs(instances, banding, edgeThickness, overrides = {}) {
       length: cut[lengthAxis], width: cut[widthAxis], thickness: cut[inst.thicknessAxis],
       edge: ordered.filter(r => r.banded).map(r => r.side),
       calculatedEdge: ordered.filter(r => r.calculated).map(r => r.side),
-      edges: ordered, lengthAxis, widthAxis, thicknessAxis: inst.thicknessAxis
+      edges: ordered, lengthAxis, widthAxis, thicknessAxis: inst.thicknessAxis, bandable
     });
   }
   return specs;
@@ -420,11 +428,17 @@ export function calculate(project) {
   const shelves = resolveShelves(p, template.rules, shelfCount);
   if (shelves.errors.length) return invalid(shelves.errors);
 
-  // Доступная глубина внутреннего пространства: от задней стенки (если она внутри) до
-  // передней плоскости корпуса или до вкладной двери, которая занимает передние T мм проёма.
   const insetDoors = p.doors > 0 && doorMount === 'inset';
-  const zInteriorBack = backMount === 'inset' && backThickness > 0 ? -p.depth / 2 + backThickness : -p.depth / 2;
-  const zInteriorFront = insetDoors ? p.depth / 2 - p.thickness : p.depth / 2;
+  // Что забирает глубину у корпуса внутри заданного габарита: задняя стенка и накладной фасад.
+  const depthReserved = (backMount === 'overlay' ? backThickness : 0) + (p.doors > 0 && !insetDoors ? template.rules.doorStandoff + p.thickness : 0);
+  const carcassDepth = p.depth - depthReserved;
+  if (!(carcassDepth > 0)) {
+    return invalid([{level:'error',code:'DEPTH_TOO_SMALL',parameter:'depth',message:`Глубины ${p.depth} мм не хватает: ${backThickness ? `задняя стенка ${backThickness} мм` : ''}${backThickness && p.doors > 0 && !insetDoors ? ' и ' : ''}${p.doors > 0 && !insetDoors ? `накладной фасад ${template.rules.doorStandoff + p.thickness} мм` : ''} занимают ${depthReserved} мм из габарита, на корпус ничего не остаётся.`}]);
+  }
+  // Доступная глубина внутреннего пространства: от задней стенки до передней плоскости корпуса
+  // или до вкладной двери, которая занимает его передние T мм.
+  const zInteriorBack = backThickness > 0 ? -p.depth / 2 + backThickness : -p.depth / 2;
+  const zInteriorFront = (insetDoors ? p.depth / 2 - p.thickness : p.depth / 2 - (p.doors > 0 && !insetDoors ? template.rules.doorStandoff + p.thickness : 0));
   const availableDepth = zInteriorFront - zInteriorBack;
   const shelfDepth = shelfCount > 0 ? resolveShelfDepth(p, template.rules, availableDepth) : Math.round(availableDepth);
   if (shelfCount > 0 && !(shelfDepth > 0)) return invalid([{level:'error',code:'SHELF_DOES_NOT_FIT',parameter:'shelfDepth',message:`Полка глубиной ${shelfDepth} мм не помещается: доступная глубина ${Math.round(availableDepth)} мм.`}]);
@@ -434,11 +448,12 @@ export function calculate(project) {
     {id:'R-001',target:'floorGap',formula:'из правил шаблона',inputs:{},result:p.floorGap,explanation:`Зазор снизу ${p.floorGap} мм задан правилом шаблона «${template.name}». Пользователь его не вводит.`},
     {id:'R-002',target:'bodyHeight',formula:'H − T − C',inputs:{H:p.height,T:p.thickness,C:p.floorGap},result:bodyHeight,explanation:`${bodyHeight} мм = общая высота ${p.height} мм − столешница ${p.thickness} мм − зазор от пола ${p.floorGap} мм. Это высота корпуса между полом и низом столешницы.`},
     {id:'R-003',target:'innerWidth',formula:'W − 2T',inputs:{W:p.width,T:p.thickness},result:innerWidth,explanation:`${innerWidth} мм = внешняя ширина ${p.width} мм − левая и правая боковины по ${p.thickness} мм.`},
-    {id:'R-014',target:'countertop',formula:'W + 2·свес; спереди до лицевой плоскости фасада + свес; сзади до задней плоскости изделия',inputs:{W:p.width,D:p.depth,side:p.topOverhangSide,front:p.topOverhangFront,tb:backThickness,mount:backMount},result:`${p.width + 2*p.topOverhangSide} × ${Math.round(p.depth + p.topOverhangFront + (backMount === 'overlay' ? backThickness : 0))}`,explanation:`Тумбочка — это мини-столешница: она всегда лежит поверх боковин, дна, полок и фасадов и закрывает их сверху. Свес по бокам ${p.topOverhangSide} мм и спереди ${p.topOverhangFront} мм; сзади свеса нет, но столешница доходит до задней плоскости изделия, поэтому задняя стенка «в нахлёст» (${backThickness || 0} мм) тоже оказывается под ней и её верхний торец закрыт — кромка там не нужна.`},
-    {id:'R-015',target:'plinth',formula:`габарит − 2·${plinthRecess} мм, высота = зазору от пола`,inputs:{W:p.width,D:p.depth,C:p.floorGap},result:`${p.width - 2*plinthRecess} × ${p.depth - 2*plinthRecess} × ${p.floorGap}`,explanation:`Цоколь закрывает зазор от пола и утоплен на ${plinthRecess} мм с каждой стороны, поэтому по периметру получается выемка, за которую изделие удобно брать. По высоте он равен зазору ${p.floorGap} мм, а не толщине материала — иначе изделие встало бы выше заданного.`}
+    {id:'R-014',target:'countertop',formula:'W + 2·свес; до лицевой плоскости фасада + свес спереди',inputs:{W:p.width,D:p.depth,side:p.topOverhangSide,front:p.topOverhangFront,tb:backThickness,mount:backMount},result:`${p.width + 2*p.topOverhangSide} × ${p.depth + p.topOverhangFront}`,explanation:`Столешница: она всегда лежит поверх боковин, задней стенки, фасадов и закрывает их сверху. Свес по бокам ${p.topOverhangSide} мм и спереди ${p.topOverhangFront} мм задаёт оператор — они добавляются к габариту. Сзади свеса нет: столешница доходит до задней плоскости изделия, поэтому задняя стенка тоже оказывается под ней и её верхний торец закрыт.`},
+    {id:'R-015',target:'plinth',formula:`габарит − 2·${plinthRecess} мм, высота = зазору от пола`,inputs:{W:p.width,D:p.depth,C:p.floorGap},result:`${p.width - 2*plinthRecess} × ${Math.round(carcassDepth - 2*plinthRecess)} × ${p.floorGap}`,explanation:`Цоколь закрывает зазор от пола и утоплен на ${plinthRecess} мм с каждой стороны, поэтому по периметру получается выемка, за которую изделие удобно брать. По высоте он равен зазору ${p.floorGap} мм, а не толщине материала — иначе изделие встало бы выше заданного. Для примера в данном случае он из одного элемента; конструкция из полос будет немного легче.`},
+    {id:'R-018',target:'overall',formula:'W × H × D — внешний габарит; выступающее забирает глубину у корпуса',inputs:{W:p.width,H:p.height,D:p.depth,tb:backThickness,mount:backMount,doors:p.doors,doorMount,reserved:depthReserved},result:`корпус ${carcassDepth} мм из ${p.depth} мм`,explanation:`Заданные ${p.width} × ${p.height} × ${p.depth} мм — это внешний габарит готового изделия. ${depthReserved > 0 ? `Из глубины ${p.depth} мм ${[backMount === 'overlay' && backThickness > 0 ? `задняя стенка ${backThickness} мм` : null, p.doors > 0 && !insetDoors ? `накладной фасад ${template.rules.doorStandoff + p.thickness} мм` : null].filter(Boolean).join(' и ')} забирают ${depthReserved} мм, поэтому корпус получается глубиной ${carcassDepth} мм. ` : ''}Свесы столешницы — осознанная добавка оператора, они увеличивают габарит сверх заданного.`}
   ];
 
-  const instances = buildInstances(p, template, { bodyHeight, innerWidth, carcassTop, backThickness, backMount, backName: back.name, backMaterial: back.material, plinthRecess, topOverhangSide: p.topOverhangSide, topOverhangFront: p.topOverhangFront, shelfCentres: shelves.centres, shelfDepth, doorMount });
+  const instances = buildInstances(p, template, { bodyHeight, innerWidth, carcassTop, backThickness, backMount, backName: back.name, backMaterial: back.material, backBandable: back.bandable !== false, plinthRecess, topOverhangSide: p.topOverhangSide, topOverhangFront: p.topOverhangFront, shelfCentres: shelves.centres, shelfDepth, doorMount });
   const invalidExtent = instances.filter(i => AXES.some(a => !(i.max[a] - i.min[a] > 0)));
   if (invalidExtent.length) {
     const first = invalidExtent[0];
@@ -451,7 +466,7 @@ export function calculate(project) {
 
   if (shelfCount > 0) {
     const span = shelfZone(p, template.rules);
-    trace.push({id:'R-012',target:'shelfZone',formula:`от низа ≥ ${template.rules.shelfBottomClearance} мм, от верха ≥ ${template.rules.shelfTopClearance} мм`,inputs:{H:p.height,C:p.floorGap,T:p.thickness,N:shelfCount},result:`зона ${Math.round(span.start)}…${Math.round(span.end)} мм`,explanation:`Правило ограничивает зону установки полок: не ближе ${template.rules.shelfBottomClearance} мм к низу корпуса и ${template.rules.shelfTopClearance} мм к низу столешницы. Высота каждой полки задаётся отдельно; если она не указана, полки распределяются внутри зоны равномерно.`});
+    trace.push({id:'R-012',target:'shelfZone',formula:`от низа ≥ ${template.rules.shelfBottomClearance} мм, от верха ≥ ${template.rules.shelfTopClearance} мм`,inputs:{H:p.height,C:p.floorGap,T:p.thickness,N:shelfCount},result:`зона ${Math.round(span.start)}…${Math.round(span.end)} мм`,explanation:`Правило ограничивает зону установки полок: не ближе ${template.rules.shelfBottomClearance} мм к низу корпуса и ${template.rules.shelfTopClearance} мм к низу столешницы — для удобства доступа с инструментом. Само правило для столов, тут просто для наглядности. Высота каждой полки задаётся отдельно; если она не указана, полки распределяются внутри зоны равномерно.`});
     const depthMode = SHELF_DEPTH_MODES[p.shelfDepthMode] ? p.shelfDepthMode : 'full';
     const depthReason = backMount === 'inset' && backThickness > 0 ? ` − задняя стенка ${backThickness} мм` : '';
     const doorReason = insetDoors ? ` − вкладная дверь ${p.thickness} мм` : '';
@@ -478,13 +493,14 @@ export function calculate(project) {
       : `Фасад накладной, поэтому размер считается от наружной ширины изделия ${p.width} мм, а не от проёма между боковинами: изделие не должно выходить за свои габариты. Из-за зазоров дверные торцы не прикасаются к корпусу, кромка назначается на все четыре стороны.`});
     trace.push({id:'R-016',target:'doorMount',formula:insetDoors ? 'вкладная: проём − 2 мм по кругу' : 'накладная: на переднюю плоскость корпуса',inputs:{mount:doorMount,G:gap,T:p.thickness},result:DOOR_MOUNTS[doorMount].name,explanation:insetDoors
       ? `Дверь вкладная (утопленная): она входит в проём, поэтому от боковин, дна и столешницы со всех четырёх сторон остаётся зазор ${gap} мм по правилу, а петли — вкладные. Дверь занимает передние ${p.thickness} мм проёма, поэтому полка останавливается перед ней: доступная глубина уменьшается на толщину двери.`
-      : `Дверь накладная: она лежит на передней плоскости корпуса и перекрывает её, поэтому её размер считается от наружного габарита, а общая глубина изделия растёт на отступ ${standoff} мм и толщину двери ${p.thickness} мм.`});
+      : `Дверь накладная: она лежит на передней плоскости корпуса и перекрывает её, поэтому её размер считается от наружного габарита. Фасад вписан в заданную глубину: его лицевая плоскость совпадает с передней плоскостью изделия, а корпус получается короче на отступ ${standoff} мм и толщину двери ${p.thickness} мм — общая глубина остаётся ${p.depth} мм, как задано.`});
   }
 
   if (backThickness > 0) {
-    trace.push({id:'R-013',target:'backPanel',formula:backMount === 'inset' ? 'внутрь, между боковинами, дном и столешницей' : `D − ${backThickness} мм на стенку`,inputs:{D:p.depth,tb:backThickness,mount:backMount},result:`${back.material} ${backThickness} мм, ${BACK_MOUNTS[backMount].name.toLowerCase()}`,explanation:backMount === 'inset'
-      ? `Задняя стенка «${back.material}» ${backThickness} мм ставится внутрь корпуса: она зажата между боковинами, дном и столешницей, поэтому боковины и дно сохраняют полную глубину ${p.depth} мм, а полка упирается в стенку и получается глубиной ${p.depth - backThickness} мм. Все четыре торца стенки закрыты сопрягаемыми деталями — кромка ей не нужна.`
-      : `Задняя стенка «${back.material}» ${backThickness} мм накладывается на заднюю плоскость корпуса снаружи, поэтому корпус и полки сохраняют полную глубину ${p.depth} мм, а общая глубина изделия увеличивается до ${p.depth + backThickness} мм. Стенка закрывает задние торцы боковин, дна и полок — по правилу R-007 кромка там не назначается. Сверху её закрывает столешница.`});
+    const bandable = back.bandable !== false;
+    trace.push({id:'R-013',target:'backPanel',formula:backMount === 'inset' ? 'внутрь, между боковинами, дном и столешницей' : `задние ${backThickness} мм габарита`,inputs:{D:p.depth,tb:backThickness,mount:backMount},result:`${back.material} ${backThickness} мм, ${BACK_MOUNTS[backMount].name.toLowerCase()}`,explanation:backMount === 'inset'
+      ? `Задняя стенка «${back.material}» ${backThickness} мм ставится внутрь корпуса: она зажата между боковинами, дном и столешницей, поэтому корпус сохраняет глубину ${p.depth} мм, а полка упирается в стенку и получается глубиной ${Math.round(availableDepth)} мм. Все четыре торца стенки закрыты сопрягаемыми деталями${bandable ? ' — кромка ей не нужна' : ''}.${bandable ? '' : ` Материал «${back.material}» кромкой не закрывается.`}`
+      : `Задняя стенка «${back.material}» ${backThickness} мм накладывается на заднюю плоскость корпуса снаружи и занимает задние ${backThickness} мм заданного габарита: корпус и полки получают глубину ${carcassDepth} мм, а общая глубина изделия остаётся ${p.depth} мм, как задано. Стенка закрывает задние торцы боковин, дна и полок — по правилу R-007 кромка там не назначается. Сверху её закрывает столешница.${bandable ? '' : ` Материал «${back.material}» кромкой не закрывается: у неё не назначается кромка ни по одной стороне.`}`});
   }
 
   const partMeta = {
@@ -506,7 +522,7 @@ export function calculate(project) {
     }
     const meta = partMeta[partId];
     const quantity = instances.filter(i => i.partId === partId).length;
-    parts.push(part(partId, meta.name, quantity, spec.length, spec.width, spec.thickness, meta.trace, { ...meta.extra, edge: spec.edge, calculatedEdge: spec.calculatedEdge, edges: spec.edges, lengthAxis: spec.lengthAxis, widthAxis: spec.widthAxis, thicknessAxis: spec.thicknessAxis }));
+    parts.push(part(partId, meta.name, quantity, spec.length, spec.width, spec.thickness, meta.trace, { ...meta.extra, edge: spec.edge, calculatedEdge: spec.calculatedEdge, edges: spec.edges, bandable: spec.bandable, lengthAxis: spec.lengthAxis, widthAxis: spec.widthAxis, thicknessAxis: spec.thicknessAxis }));
   }
 
   trace.push({id:'R-007',target:'edgeRules',formula:'торец закрыт плоскостью другой детали → кромка не нужна',inputs:{E:p.edgeThickness},result:`${parts.reduce((n, x) => n + x.edge.length, 0)} сторон`,explanation:'Кромка назначается автоматически по взаимному расположению деталей в сборке: если торец полностью закрыт плоскостью другой детали, кромка не нужна; если торец открыт хотя бы частично, на него назначается кромка. Обоснование по каждой стороне сохранено в детали.'});
@@ -515,7 +531,7 @@ export function calculate(project) {
   trace.push({id:'R-010',target:'cutSize',formula:'габарит детали − E по каждому открытому торцу',inputs:{E:p.edgeThickness},result:'в раскрой',explanation:`Размер в раскрой уменьшается на толщину кромки ${p.edgeThickness} мм по каждому открытому торцу. После кромления деталь занимает ровно тот объём, который отведён ей в сборке, поэтому внешний габарит изделия сохраняется.`});
 
   trace.push({id:'R-009',target:'assembly',formula:'единая система координат, мм',inputs:{W:p.width,H:p.height,D:p.depth,T:p.thickness,C:p.floorGap},result:`${instances.length} экз.`,explanation:`Положение каждой детали задано в общей системе координат: X — ширина, Y — высота, Z — глубина, начало — центр основания на уровне пола. Координаты указывают центр детали. Экземпляров: ${instances.length}.`});
-  return {valid:true,schemaVersion:SCHEMA_VERSION,rulesVersion:RULES_VERSION,template:template.id,templateName:template.name,bounds:{width:p.width,height:p.height,depth:p.depth},bodyHeight,parts,warnings:validation.warnings,trace,overall:{width:Math.max(...instances.map(i=>i.max.x))-Math.min(...instances.map(i=>i.min.x)),height:Math.max(...instances.map(i=>i.max.y))-Math.min(...instances.map(i=>i.min.y)),depth:Math.max(...instances.map(i=>i.max.z))-Math.min(...instances.map(i=>i.min.z))},rules:{floorGap:p.floorGap,floorGapRule:'R-001',doorGap:template.rules.doorGap,doorGapBetween:template.rules.doorGapBetween,doorStandoff:template.rules.doorStandoff,doorInsetGap:template.rules.doorInsetGap,doorMount,removableShelfGap:template.rules.removableShelfGap,edgeThickness:p.edgeThickness,shelfTopClearance:template.rules.shelfTopClearance,shelfBottomClearance:template.rules.shelfBottomClearance,shelfCount,shelfDepth,shelfDepthMode:SHELF_DEPTH_MODES[p.shelfDepthMode] ? p.shelfDepthMode : 'full',shelfDepthAvailable:Math.round(availableDepth),backPanel:back.id,backPanelMount:backMount,backPanelThickness:backThickness,plinthRecess,topOverhangSide:p.topOverhangSide,topOverhangFront:p.topOverhangFront,carcassTop},assembly:toAssembly(instances)};
+  return {valid:true,schemaVersion:SCHEMA_VERSION,rulesVersion:RULES_VERSION,template:template.id,templateName:template.name,bounds:{width:p.width,height:p.height,depth:p.depth},bodyHeight,parts,warnings:validation.warnings,trace,overall:{width:Math.max(...instances.map(i=>i.max.x))-Math.min(...instances.map(i=>i.min.x)),height:Math.max(...instances.map(i=>i.max.y))-Math.min(...instances.map(i=>i.min.y)),depth:Math.max(...instances.map(i=>i.max.z))-Math.min(...instances.map(i=>i.min.z))},rules:{floorGap:p.floorGap,floorGapRule:'R-001',doorGap:template.rules.doorGap,doorGapBetween:template.rules.doorGapBetween,doorStandoff:template.rules.doorStandoff,doorInsetGap:template.rules.doorInsetGap,doorMount,removableShelfGap:template.rules.removableShelfGap,edgeThickness:p.edgeThickness,shelfTopClearance:template.rules.shelfTopClearance,shelfBottomClearance:template.rules.shelfBottomClearance,shelfCount,shelfDepth,shelfDepthMode:SHELF_DEPTH_MODES[p.shelfDepthMode] ? p.shelfDepthMode : 'full',shelfDepthAvailable:Math.round(availableDepth),backPanel:back.id,backPanelMount:backMount,backPanelThickness:backThickness,backPanelBandable:back.bandable !== false,carcassDepth,depthReserved,plinthRecess,topOverhangSide:p.topOverhangSide,topOverhangFront:p.topOverhangFront,carcassTop},assembly:toAssembly(instances)};
 }
 
 export function exportCsv(result) {

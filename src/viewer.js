@@ -41,7 +41,8 @@ export function buildScene(result, options = {}) {
       const part = parts.get(inst.partId);
       if (!options.showEdgeBand || !part || thickness <= 0) continue;
       for (const edge of part.edges ?? []) {
-        if (edge.closed) continue;
+        // Полосу рисуем там, где кромка назначена: расчётом, оператором или материалом.
+        if (!edge.banded) continue;
         const band = bandBox(inst, edge.axis, edge.direction, thickness);
         items.push({ kind: 'edge', instanceId: inst.id, partId: inst.partId, side: edge.side, ...band });
       }

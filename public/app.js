@@ -8,7 +8,7 @@ const $ = selector => document.querySelector(selector);
 // target в трассировке — машинный ключ, поэтому подписи переводятся здесь, а не в движке.
 const TRACE_LABELS = {
   floorGap: 'Нижний зазор', bodyHeight: 'Высота корпуса', innerWidth: 'Внутренняя ширина',
-  countertop: 'Столешница', plinth: 'Цоколь', shelfZone: 'Зона полок',
+  countertop: 'Столешница', plinth: 'Цоколь', shelfZone: 'Зона полок', overall: 'Габарит изделия',
   removableShelf: 'Съёмная полка', fixedShelf: 'Стационарная полка', shelfDepth: 'Глубина полки',
   doorGap: 'Зазоры фасада', doorSize: 'Размер фасада', doorMount: 'Установка фасада',
   backPanel: 'Задняя стенка',
@@ -82,13 +82,16 @@ function renderResult() {
   status.textContent = result.stub ? `ℹ ${result.templateName}: шаблон в разработке` : (result.valid ? '✓ Расчёт корректен' : '✕ Требуется исправление');
   status.classList.toggle('error', !result.valid && !result.stub);
   $('#modelStatus').textContent = model3dFailed ? '3D недоступна — ниже показана схема деталей' : (result.stub ? 'Шаблон не реализован' : (result.valid ? 'Модель актуальна' : 'Модель не подтверждена'));
-  $('#summary').innerHTML = result.bounds ? `<div><span>Изделие</span><b>${result.templateName}</b></div><div><span>Внешний габарит</span><b>${result.bounds.width} × ${result.bounds.height} × ${result.bounds.depth} мм</b></div>` + (result.rules ? `<div><span>Нижний зазор</span><b>${result.rules.floorGap} мм · правило ${result.rules.floorGapRule}</b></div><div><span>Высота корпуса</span><b>${result.bodyHeight} мм</b></div>` : '') + `<div><span>Деталей</span><b>${result.parts.length}</b></div>` : '';
+  const overall = result.overall;
+  const differs = overall && result.bounds && (overall.width !== result.bounds.width || overall.height !== result.bounds.height || overall.depth !== result.bounds.depth);
+  $('#summary').innerHTML = result.bounds ? `<div><span>Изделие</span><b>${result.templateName}</b></div><div><span>Фактический габарит</span><b>${overall ? `${overall.width} × ${overall.height} × ${overall.depth} мм` : '—'}</b></div>` + (differs ? `<div><span>Задано W × H × D</span><b>${result.bounds.width} × ${result.bounds.height} × ${result.bounds.depth} мм</b></div>` : '') + (result.rules ? `<div><span>Нижний зазор</span><b>${result.rules.floorGap} мм · правило ${result.rules.floorGapRule}</b></div><div><span>Высота корпуса</span><b>${result.bodyHeight} мм</b></div>` : '') + `<div><span>Деталей</span><b>${result.parts.length}</b></div>` : '';
   $('#warnings').innerHTML = (result.warnings.length ? result.warnings.map(w => `<div class="${w.level}">${w.message}</div>`).join('') : '<span style="color:#7a8188;font-size:11px">Нет предупреждений.</span>') + (stale ? '<div class="warning">Ниже показан последний корректный расчёт — размеры не обновятся, пока ошибка не исправлена.</div>' : '');
   $('#trace').innerHTML = result.trace.map(t => `<div class="trace-item"><b>${TRACE_LABELS[t.target] || t.target}</b><code>${t.id}</code><code>${t.formula}</code><span>${t.explanation}</span></div>`).join('');
   $('#parts').classList.toggle('stale', stale);
   $('#parts').innerHTML = (shown?.parts || []).map(p => {
     const manual = (p.edges || []).some(e => e.overridden);
-    const boxes = (p.edges || []).map(e => `<label class="edge-check${e.overridden ? ' manual' : ''}" title="${e.reason.replaceAll('"', '&quot;')}"><input type="checkbox" data-edge-part="${p.id}" data-edge-side="${e.side}"${e.banded ? ' checked' : ''}>${EDGE_LABELS[e.side] || e.side}</label>`).join('');
+    // Материал, который не кромится (оргалит), не даёт править кромку: правило материала.
+    const boxes = (p.edges || []).map(e => `<label class="edge-check${e.overridden ? ' manual' : ''}${p.bandable === false ? ' disabled' : ''}" title="${e.reason.replaceAll('"', '&quot;')}"><input type="checkbox" data-edge-part="${p.id}" data-edge-side="${e.side}"${e.banded ? ' checked' : ''}${p.bandable === false ? ' disabled' : ''}>${EDGE_LABELS[e.side] || e.side}</label>`).join('');
     const reset = manual ? `<button type="button" class="edge-reset" data-edge-reset="${p.id}" title="Вернуть значения, рассчитанные по правилу R-007">↺ расчёт</button>` : '';
     const dims = manual ? `<span class="dims-changed" title="Размер изменён ручным переопределением кромки">${p.length} × ${p.width}</span>` : `${p.length} × ${p.width}`;
     return `<tr${manual ? ' class="has-override"' : ''}><td>${p.name}</td><td>${p.quantity}</td><td>${dims}</td><td>${p.thickness}</td><td>${p.material}</td><td><div class="edge-box">${boxes}${reset}</div></td><td>${p.trace.join(', ')}</td></tr>`;

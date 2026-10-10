@@ -27,7 +27,7 @@ test('VS-01: на каждый экземпляр сборки приходит�
 test('VS-02: полосы кромки появляются только на открытых торцах', () => {
   const r = calculate(project({ doors: 1, shelfCount: 1 }));
   const scene = buildScene(r, { showEdgeBand: true });
-  const expected = r.parts.reduce((sum, p) => sum + p.edges.filter(e => !e.closed).length, 0);
+  const expected = r.parts.reduce((sum, p) => sum + p.edges.filter(e => e.banded).length, 0);
   assert.equal(bands(scene).length, expected);
   assert.equal(buildScene(r, { showEdgeBand: false }).items.length, r.assembly.instances.length);
 });
@@ -128,3 +128,16 @@ test('VS-10: свободное вращение меняет положение
   }
   assert.equal(fitDistance(frame, 35, 0.1), fitDistance(frame, 35, 0.2), 'очень узкий viewport не должен уводить камеру в бесконечность');
 });
+
+test('VS-11: полосы кромки не рисуются на материале, который не кромится', () => {
+  // Оргалит кромкой не закрывают — полос на нём быть не должно, хотя торцы открыты.
+  const hardboard = calculate(project({ backPanel: 'hardboard' }));
+  const scene = buildScene(hardboard, { showEdgeBand: true });
+  assert.ok(partById(hardboard, 'back').edges.some(e => !e.closed), 'торцы стенки открыты');
+  assert.equal(bands(scene).filter(b => b.partId === 'back').length, 0);
+  // Задняя стенка из ЛДСП кромится — полосы появляются.
+  const body = buildScene(calculate(project({ backPanel: 'body' })), { showEdgeBand: true });
+  assert.equal(bands(body).filter(b => b.partId === 'back').length, 3);
+});
+
+const partById = (result, id) => result.parts.find(p => p.id === id);
