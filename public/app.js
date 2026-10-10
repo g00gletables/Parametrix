@@ -9,8 +9,9 @@ const $ = selector => document.querySelector(selector);
 const TRACE_LABELS = {
   floorGap: 'Нижний зазор', bodyHeight: 'Высота корпуса', innerWidth: 'Внутренняя ширина',
   countertop: 'Столешница', plinth: 'Цоколь', shelfZone: 'Зона полок',
-  removableShelf: 'Съёмная полка', fixedShelf: 'Стационарная полка',
-  doorGap: 'Зазоры фасада', doorSize: 'Размер фасада', backPanel: 'Задняя стенка',
+  removableShelf: 'Съёмная полка', fixedShelf: 'Стационарная полка', shelfDepth: 'Глубина полки',
+  doorGap: 'Зазоры фасада', doorSize: 'Размер фасада', doorMount: 'Установка фасада',
+  backPanel: 'Задняя стенка',
   edgeRules: 'Кромка по смежности', edgeOverrides: 'Ручная кромка',
   cutSize: 'Размер в раскрой', assembly: 'Сборка'
 };
@@ -54,6 +55,19 @@ function renderDynamicControls() {
   });
   const mountRow = $('#backMountRow');
   if (mountRow) mountRow.hidden = (project.parameters.backPanel || 'none') === 'none';
+  // Способ установки фасада нужен только когда фасады есть.
+  const doorMountRow = $('#doorMountRow');
+  if (doorMountRow) doorMountRow.hidden = (Number(project.parameters.doors) || 0) === 0;
+  // Глубина полки — тоже только когда полки есть. Поле показывает фактическое значение:
+  // для долей оно рассчитано движком, для режима «своя» взято из параметров.
+  const depthRow = $('#shelfDepthRow');
+  if (depthRow) depthRow.hidden = count === 0;
+  const depthInput = $('[data-param="shelfDepth"]');
+  if (depthInput && document.activeElement !== depthInput && !depthRow?.hidden) {
+    const resolved = result.rules?.shelfDepth ?? project.parameters.shelfDepth;
+    depthInput.value = Number.isFinite(resolved) ? Math.round(resolved) : '';
+    depthInput.classList.toggle('auto', (project.parameters.shelfDepthMode || 'full') !== 'custom');
+  }
 }
 
 // Пока ввод некорректен, спецификацию не очищаем: оператор видит последний годный расчёт
@@ -91,11 +105,19 @@ function recalculate() {
   renderResult();
   renderModel(result);
 }
-function readInputs() {
+function readInputs(event) {
+  // Ручной ввод глубины полки сам переводит режим в «своя»: пресеты остаются пресетами.
+  if (event?.target?.dataset?.param === 'shelfDepth') {
+    project.parameters.shelfDepthMode = 'custom';
+    const modeSelect = $('[data-param="shelfDepthMode"]');
+    if (modeSelect) modeSelect.value = 'custom';
+  }
   inputs.forEach(input => {
     const key = input.dataset.param;
     if (key === 'template') return;
     if (input.type === 'checkbox') project.parameters[key] = input.checked;
+    // Пустая «своя» глубина — это «значение не задано», а не ноль: ошибку не показываем.
+    else if (key === 'shelfDepth') project.parameters[key] = input.value === '' ? null : Number(input.value);
     else if (input.tagName === 'SELECT') {
       const value = input.value;
       project.parameters[key] = value === 'true' ? true : value === 'false' ? false : (value !== '' && Number.isFinite(Number(value)) ? Number(value) : value);

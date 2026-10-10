@@ -5,8 +5,12 @@
   "description": "Локальный параметрический конструктор изделий",
   "type": "module",
   "scripts": {
+    "rules": "node scripts/generate-rules.mjs",
+    "prestart": "node scripts/generate-rules.mjs",
     "start": "node index.js",
+    "prebuild": "node scripts/generate-rules.mjs",
     "build": "node scripts/build.mjs",
+    "pretest": "node scripts/generate-rules.mjs",
     "test": "node --test"
   },
   "dependencies": {

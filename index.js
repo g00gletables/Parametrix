@@ -2,6 +2,7 @@ import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { renderRulesModule, loadRuleFiles, RULES_DIR } from './scripts/generate-rules.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -32,11 +33,28 @@ async function serveFile(res, file) {
   } catch { return false; }
 }
 
+// Правила шаблонов живут в src/rules/*.json. Модуль src/rules.generated.js
+// собирается из них на лету, чтобы правка JSON была видна сразу, без отдельной сборки.
+async function serveRulesModule(res) {
+  try {
+    const source = renderRulesModule(await loadRuleFiles(RULES_DIR));
+    res.writeHead(200, { 'Content-Type': MIME['.js'], 'Cache-Control': 'no-cache' });
+    res.end(source);
+    return true;
+  } catch (error) {
+    res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end(`Не удалось собрать правила: ${error.message}`);
+    return true;
+  }
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
     let file;
-    if (url.pathname.startsWith('/vendor/')) {
+    if (url.pathname === '/src/rules.generated.js') {
+      if (await serveRulesModule(res)) return;
+    } else if (url.pathname.startsWith('/vendor/')) {
       // three.module.js импортирует ./three.core.js, поэтому отдаём всю папку сборки.
       file = safePath(path.join(NODE_MODULES, 'three', 'build'), url.pathname.slice('/vendor'.length));
     } else if (url.pathname.startsWith('/src/')) {

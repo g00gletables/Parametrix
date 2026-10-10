@@ -128,11 +128,11 @@ await test('UI-09: задняя стенка появляется в специ�
   select.value = 'hardboard';
   select.dispatchEvent(new window.Event('change', { bubbles: true }));
   assert.equal(rowOf('Задняя стенка (оргалит)').cells[4].textContent, 'Оргалит');
-  assert.equal(sizeOf('Задняя стенка (оргалит)'), '896 × 664');
+  assert.equal(sizeOf('Задняя стенка (оргалит)'), '896 × 666', 'сверху стенку закрывает столешница — кромка только снизу');
   const backBox = boxOf('Боковина левая', 'back');
   assert.equal(backBox.checked, false, 'задний торец закрыт стенкой — кромка снята автоматически');
   assert.equal(backBox.disabled, false, 'оператор по-прежнему может вернуть её вручную');
-  assert.equal(sizeOf('Столешница'), '896 × 446', 'в нахлёсте корпус сохраняет полную глубину');
+  assert.equal(sizeOf('Столешница'), '896 × 451', 'столешница накрывает стенку «в нахлёст»: 450 + 5 − 2·2');
   assert.equal(sizeOf('Полка'), '868 × 448', 'полка доходит до стенки и кромится только спереди');
   assert.equal($('#backMountRow').hidden, false, 'появился выбор способа установки');
 });
@@ -169,7 +169,7 @@ await test('UI-13: свесы столешницы задаются отдель
   side.dispatchEvent(new window.Event('input', { bubbles: true }));
   front.value = '30';
   front.dispatchEvent(new window.Event('input', { bubbles: true }));
-  assert.equal(sizeOf('Столешница'), '936 × 476', '900 + 2·20 и 450 + 30, минус 2·2 мм кромки');
+  assert.equal(sizeOf('Столешница'), '936 × 481', '900 + 2·20 и 450 + 5 (стенка) + 30, минус 2·2 мм кромки');
 });
 
 await test('UI-14: установка стенки внутрь корпуса укорачивает полку', () => {
@@ -275,6 +275,81 @@ await test('UI-17: в расчёте русские подписи, а не ма
   assert.match(text, /Нижний зазор/);
   assert.doesNotMatch(text, /bodyHeight|innerWidth|floorGap|cutSize|edgeRules/, 'машинные ключи не показываются');
   assert.match(text, /R-002/, 'номер правила остался для сверки со спецификацией');
+});
+
+
+// Общий помощник: выставить параметр так же, как это делает оператор в интерфейсе.
+function setParam(name, value) {
+  const input = window.document.querySelector(`[data-param="${name}"]`);
+  assert.ok(input, `нет поля ${name}`);
+  input.value = String(value);
+  input.dispatchEvent(new window.Event(input.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
+  return input;
+}
+const sizeOfPair = name => sizeOf(name).split('×').map(part => Number(part.trim()));
+// Второй размер полки — её глубина в раскрой.
+const depthOf = () => sizeOfPair('Полка')[1];
+
+await test('UI-19: установка фасада появляется вместе с дверями и меняет их размер', () => {
+  setParam('backPanel', 'none');
+  setParam('shelfCount', 1);
+  setParam('doors', 0);
+  assert.equal($('#doorMountRow').hidden, true, 'без дверей выбор установки не нужен');
+  setParam('doors', 1);
+  assert.equal($('#doorMountRow').hidden, false, 'с дверьми выбор установки появился');
+  const overlay = sizeOfPair('Дверь');
+  setParam('doorMount', 'inset');
+  const inset = sizeOfPair('Дверь');
+  assert.equal($('[data-param="doorMount"]').value, 'inset');
+  assert.match($('#trace').textContent, /Установка фасада/);
+  // Вкладная дверь считается от проёма: уже на две толщины боковин и ниже на толщину дна.
+  assert.equal(overlay[0] - inset[0], 2 * 16, 'ширина: наружный габарит против проёма');
+  assert.equal(overlay[1] - inset[1], 16, 'высота: проём между дном и столешницей');
+  assert.equal($('#status').textContent, '✓ Расчёт корректен');
+});
+
+await test('UI-20: глубина полки задаётся долей или своим значением', () => {
+  setParam('doors', 0);
+  setParam('shelfCount', 1);
+  assert.equal($('#shelfDepthRow').hidden, false, 'пока полка есть, глубину можно задать');
+  setParam('shelfDepthMode', 'full');
+  const full = depthOf();
+  setParam('shelfDepthMode', 'half');
+  const half = depthOf();
+  setParam('shelfDepthMode', 'third');
+  const third = depthOf();
+  assert.ok(full > half && half > third, `${full} > ${half} > ${third}`);
+  assert.equal(full, 446, '450 − 2·2 мм кромки');
+  assert.equal(half, 221, '225 − 2·2 мм кромки');
+  assert.equal(third, 146, '150 − 2·2 мм кромки');
+  // Поле показывает рассчитанное значение, а ручной ввод переводит режим в «своя».
+  const field = window.document.querySelector('[data-param="shelfDepth"]');
+  assert.equal(Number(field.value), 150, 'в поле видно фактическую глубину');
+  field.value = '300';
+  field.dispatchEvent(new window.Event('input', { bubbles: true }));
+  assert.equal($('[data-param="shelfDepthMode"]').value, 'custom', 'ручной ввод переключает режим');
+  assert.equal(depthOf(), 296, '300 − 2·2 мм кромки');
+  assert.match($('#trace').textContent, /Глубина полки/);
+  assert.equal($('#status').textContent, '✓ Расчёт корректен');
+  setParam('shelfCount', 0);
+  assert.equal($('#shelfDepthRow').hidden, true, 'без полок глубину задавать нечего');
+});
+
+await test('UI-21: глубина полки больше доступной не проходит молча', () => {
+  setParam('shelfCount', 1);
+  const field = window.document.querySelector('[data-param="shelfDepth"]');
+  field.value = '900';
+  field.dispatchEvent(new window.Event('input', { bubbles: true }));
+  assert.ok($('#status').textContent.startsWith('✕'), 'расчёт помечен как ошибочный');
+  assert.match($('#warnings').textContent, /Глубина полки/);
+  field.value = '200';
+  field.dispatchEvent(new window.Event('input', { bubbles: true }));
+  assert.equal($('#status').textContent, '✓ Расчёт корректен');
+  // Очищенное поле — это «значение не задано», а не ошибка: берётся полная глубина.
+  field.value = '';
+  field.dispatchEvent(new window.Event('input', { bubbles: true }));
+  assert.equal($('#status').textContent, '✓ Расчёт корректен');
+  assert.equal(depthOf(), 446, 'без своего значения полка снова на всю глубину');
 });
 
 assert.equal(typeof app, 'object');

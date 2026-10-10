@@ -33,7 +33,7 @@ async function walk(url, depth = 0) {
 
 await walk(new URL('/app.js', BASE).href);
 
-const routes = ['/', '/styles.css', '/app.js', '/src/engine.js', '/src/license.js', '/vendor/three.module.js', '/vendor/three.core.js'];
+const routes = ['/', '/styles.css', '/app.js', '/src/engine.js', '/src/license.js', '/src/rules.generated.js', '/src/rules/cabinet-base.json', '/vendor/three.module.js', '/vendor/three.core.js'];
 for (const route of routes) {
   const res = await fetch(new URL(route, BASE));
   if (!res.ok) problems.push(`${res.status} ${route}`);
@@ -52,8 +52,9 @@ for (const needle of [
   'data-param="template"', 'data-param="width"', 'data-param="height"', 'data-param="depth"',
   'data-param="thickness"', 'data-param="doors"', 'data-param="shelfCount"', 'data-param="shelfRemovable"', 'data-param="backPanel"',
   'data-param="edgeThickness"', 'data-param="backPanelMount"', 'data-param="topOverhangSide"',
-  'data-param="topOverhangFront"', 'id="parts"', 'id="showEdge"', 'id="status"', 'id="trace"',
-  'id="shelfHeights"', 'id="backMountRow"', 'id="hideHints"',
+  'data-param="topOverhangFront"', 'data-param="doorMount"', 'data-param="shelfDepthMode"', 'data-param="shelfDepth"',
+  'id="parts"', 'id="showEdge"', 'id="status"', 'id="trace"',
+  'id="shelfHeights"', 'id="shelfDepthRow"', 'id="doorMountRow"', 'id="backMountRow"', 'id="hideHints"',
   'data-view="iso"', 'data-view="front"', 'data-view="side"', 'data-view="top"',
   'src="/app.js"', '/vendor/three.module.js'
 ]) {
@@ -63,7 +64,7 @@ const columns = (page.match(/<th>/g) || []).length;
 if (columns !== 7) problems.push(`в спецификации ${columns} колонок, ожидалось 7`);
 
 const appSource = await (await fetch(new URL('/app.js', BASE))).text();
-for (const needle of ["from '/src/engine.js'", "from '/src/license.js'", "from '/src/viewer.js'", 'data-edge-side']) {
+for (const needle of ["from '/src/engine.js'", "from '/src/license.js'", "from '/src/viewer.js'", 'data-edge-side', 'shelfDepthMode']) {
   if (!appSource.includes(needle)) problems.push(`в app.js нет ${needle}`);
 }
 
