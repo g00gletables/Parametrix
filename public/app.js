@@ -160,7 +160,10 @@ function renderResult() {
   const differs = overall && result.bounds && (overall.width !== result.bounds.width || overall.height !== result.bounds.height || overall.depth !== result.bounds.depth);
   $('#summary').innerHTML = result.bounds ? `<div><span>Изделие</span><b>${result.templateName}</b></div><div><span>Фактический габарит</span><b>${overall ? `${overall.width} × ${overall.height} × ${overall.depth} мм` : '—'}</b></div>` + (differs ? `<div><span>Задано W × H × D</span><b>${result.bounds.width} × ${result.bounds.height} × ${result.bounds.depth} мм</b></div>` : '') + (result.rules ? `<div><span>Нижний зазор</span><b>${result.rules.floorGap} мм · правило ${result.rules.floorGapRule}</b></div><div><span>Высота корпуса</span><b>${result.bodyHeight} мм</b></div>` : '') + `<div><span>Деталей</span><b>${result.parts.length}</b></div>` : '';
   $('#warnings').innerHTML = (result.warnings.length ? result.warnings.map(w => `<div class="${w.level}">${w.message}</div>`).join('') : '<span style="color:#7a8188;font-size:11px">Нет предупреждений.</span>') + (stale ? '<div class="warning">Ниже показан последний корректный расчёт — размеры не обновятся, пока ошибка не исправлена.</div>' : '');
-  $('#trace').innerHTML = result.trace.map(t => `<div class="trace-item"><b>${TRACE_LABELS[t.target] || t.target}</b><code>${t.id}</code><code>${t.formula}</code><span>${t.explanation}</span></div>`).join('');
+  // В расчёте показываем только то, что действительно применено к этому изделию: правила
+  // несуществующих узлов движок не пишет, а «ручная кромка» без правок — просто не применена.
+  $('#trace').innerHTML = result.trace.filter(t => t.applied !== false)
+    .map(t => `<div class="trace-item"><b>${TRACE_LABELS[t.target] || t.target}</b><code>${t.id}</code><code>${t.formula}</code><span>${t.explanation}</span></div>`).join('');
   $('#parts').classList.toggle('stale', stale);
   $('#parts').innerHTML = (shown?.parts || []).map(p => {
     const manual = (p.edges || []).some(e => e.overridden);
@@ -276,21 +279,24 @@ function renderPartsDrawing(r) {
     return;
   }
   const selected = r.parts.find(p => p.id === selectedPartId);
-  const list = selected ? [selected, ...r.parts.filter(p => p.id !== selectedPartId)] : r.parts;
   host.classList.toggle('has-selection', Boolean(selected));
   viewer?.classList.toggle('has-part-selection', Boolean(selected));
-  const maxL = Math.max(...r.parts.map(p=>Number(p.length)||1)), maxW = Math.max(...r.parts.map(p=>Number(p.width)||1));
-  host.innerHTML = list.map((p,index) => {
-    const large=Boolean(selected && index===0), rw=large?800:240, rh=large?480:100;
+  const cardHtml = (p, large) => {
+    const rw=large?800:240, rh=large?480:100;
     const ratio=Math.max(.08,Math.min(1.5,(Number(p.width)||1)/(Number(p.length)||1)));
     const maxRectW=large?660:190, maxRectH=large?340:58;
     const rectW=Math.min(maxRectW,maxRectH/ratio);
     const rectH=rectW*ratio;
     const x=(rw-rectW)/2,y=(rh-rectH)/2,qty=p.quantity>1?` × ${p.quantity}`:'',edge=p.edge?.length?`Кромка: ${p.edge.join(', ')}`:'Без кромки';
     return `<button class="part-card ${large?'expanded':''}" data-part-id="${p.id}" type="button" aria-pressed="${large}"><svg viewBox="0 0 ${rw} ${rh}" preserveAspectRatio="xMidYMid meet" aria-label="${p.name}"><rect x="${x}" y="${y}" width="${rectW}" height="${rectH}" rx="3" fill="#e1e4e7" stroke="#6e757d" stroke-width="${large?2:1}"/><text x="${rw/2}" y="${Math.max(18,y-12)}" text-anchor="middle" class="drawing-dim">${p.length} × ${p.width} мм</text></svg><div class="part-name">${p.name}${qty}</div><div class="part-size">${p.length} × ${p.width} × ${p.thickness} мм</div><div class="part-edge">${edge}</div></button>`;
-  }).join('');
-  host.querySelectorAll('[data-part-id]').forEach(card => card.addEventListener('click', () => {
-    selectedPartId=selectedPartId===card.dataset.partId?null:card.dataset.partId;
+  };
+  // Развёрнутый чертёж занимает место, освободившееся после объёмной модели. Остальные карточки
+  // остаются той же лентой, что и при объёмной визуализации: тот же вид и та же прокрутка.
+  host.innerHTML = selected
+    ? `<div class="part-detail">${cardHtml(selected, true)}</div><div class="parts-strip">${r.parts.filter(p => p.id !== selectedPartId).map(p => cardHtml(p, false)).join('')}</div>`
+    : r.parts.map(p => cardHtml(p, false)).join('');
+  host.querySelectorAll('[data-part-id]').forEach(node => node.addEventListener('click', () => {
+    selectedPartId=selectedPartId===node.dataset.partId?null:node.dataset.partId;
     renderPartsDrawing(result);
   }));
 }

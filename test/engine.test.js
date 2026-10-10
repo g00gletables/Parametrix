@@ -561,7 +561,9 @@ test('OV-08: ручная кромка не может съесть деталь
 test('OV-09: в трассировке видно, что именно изменено вручную', () => {
   const r = calculate(withOverrides({}, { top: { front: false } }));
   const entry = r.trace.find(t => t.id === 'R-011');
-  assert.equal(entry.result, '1 правок');
+  assert.equal(entry.result, '1 правка', 'в счётчике русское склонение');
+  assert.equal(calculate(withOverrides({}, { top: { front: false, back: false } })).trace
+    .find(t => t.id === 'R-011').result, '2 правки');
   assert.match(entry.explanation, /Столешница: front/);
   assert.match(entry.explanation, /R-007/);
 });
@@ -926,6 +928,26 @@ test('SH-01: закреплённая полка раздвигает сосед
   const overlap = tight.warnings.find(w => w.code === 'SHELVES_OVERLAP');
   assert.ok(overlap, tight.warnings.map(w => w.code).join(','));
   assert.match(overlap.message, /Полка 1 \(\d+ мм\) и полка 2/);
+});
+
+test('SH-02: полки нумеруются сверху вниз', () => {
+  // Высоты полок по номерам: № 1 — верхняя, дальше вниз.
+  const byNumber = r => r.assembly.instances.filter(i => i.partId.startsWith('shelf'))
+    .map(i => ({ number: i.shelfIndex + 1, top: Math.round(i.position.y + i.size.y / 2) }))
+    .sort((a, b) => a.number - b.number);
+  const auto = calculate(project({ shelfCount: 3 }));
+  assert.deepEqual(byNumber(auto).map(s => s.top), [467, 333, 199], 'без ввода № 1 — самая верхняя');
+  assert.deepEqual(auto.rules.shelfOrder, [2, 1, 0], 'снизу вверх стоят № 3, № 2, № 1');
+  // Номер — это имя полки, а не место: закреплённая высота остаётся за своим номером.
+  const pinned = calculate(project({ shelfCount: 3, shelfHeights: [450, null, 200] }));
+  assert.equal(pinned.valid, true, pinned.warnings.map(w => w.code).join(','));
+  assert.deepEqual(byNumber(pinned).map(s => s.top), [450, 325, 200], '№ 1 закрепили сверху, № 3 снизу');
+  // Глубина и номер детали едут за номером полки: shelf-1 — верхняя деталь.
+  const depths = calculate(project({ shelfCount: 3, shelfDepthModes: ['full', 'custom', 'half'], shelfDepths: [null, 300, null] }));
+  assert.deepEqual(depths.rules.shelfDepths, [450, 300, 225], 'глубины выданы по номерам полок');
+  const top = instanceById(depths, 'shelf-1'), bottom = instanceById(depths, 'shelf-3');
+  assert.ok(top.position.y > bottom.position.y, 'shelf-1 стоит выше shelf-3');
+  assert.equal(top.size.z, 450, 'у верхней полки глубина её номера');
 });
 
 test('SD-05: глубина задаётся для каждой полки отдельно', () => {

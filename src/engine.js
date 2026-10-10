@@ -219,14 +219,19 @@ function buildInstances(p, template, g) {
     if (!depthGroups.has(key)) depthGroups.set(key, depthGroups.size === 0 ? 'shelf' : `shelf-g${depthGroups.size + 1}`);
     return depthGroups.get(key);
   };
-  g.shelfCentres.forEach((centre, index) => {
+  // Расстановка посчитана снизу вверх, а полки нумеруются сверху вниз: детали собираем
+  // по номерам, чтобы «Полка 1» была верхней — и в спецификации, и в номерах деталей.
+  const shelfRows = g.shelfCentres.map((centre, index) => ({
+    centre, index, number: Number.isInteger(g.shelfOrder?.[index]) ? g.shelfOrder[index] : index
+  })).sort((a, b) => a.number - b.number);
+  shelfRows.forEach(({ centre, index, number }) => {
     const y0 = centre - T / 2;
     const shelfDepth = g.shelfDepths?.[index] ?? g.shelfDepth;
     const partId = partIdForDepth(shelfDepth);
     // Полка идёт от задней плоскости внутреннего пространства вперёд на заданную глубину (R-017).
-    list.push(instance(`shelf-${index + 1}`, partId, p.shelfRemovable ? 'Полка съёмная' : 'Полка',
+    list.push(instance(`shelf-${number + 1}`, partId, p.shelfRemovable ? 'Полка съёмная' : 'Полка',
       [-innerHalf + gap, y0, zInteriorBack], [innerHalf - gap, y0 + T, zInteriorBack + shelfDepth], T,
-      { shelfRemovable: p.shelfRemovable, occurrence: index + 1, shelfIndex: Number.isInteger(g.shelfOrder?.[index]) ? g.shelfOrder[index] : index, shelfDepth,
+      { shelfRemovable: p.shelfRemovable, occurrence: number + 1, shelfIndex: number, shelfDepth,
         // Съёмная полка вынимается, поэтому кромится по всем четырём торцам — даже там,
         // где примыкает к стенке: сзади дополнительного зазора нет, полка упирается в неё.
         forceBanding: Boolean(p.shelfRemovable) }));
@@ -307,12 +312,16 @@ export function resolveShelves(parameters, rules, count, availableDepth = 0) {
   pinned.sort((a, b) => a.centre - b.centre || a.index - b.index);
   const rows = [];
   if (pinned.length === 0) {
-    // Ничего не задано — полки стоят равномерно по всей зоне.
-    for (let i = 0; i < count; i++) rows.push({ centre: Math.round(zone.start + span * (i + 0.5) / count), index: i });
+    // Ничего не задано — полки стоят равномерно по всей зоне. Полки нумеруются сверху вниз,
+    // поэтому первый номер получает самую верхнюю позицию.
+    for (let i = 0; i < count; i++) rows.push({ centre: Math.round(zone.start + span * (i + 0.5) / count), index: count - 1 - i });
   } else {
     const taken = new Set(pinned.map(p => p.index));
     const free = [];
     for (let i = 0; i < count; i++) if (!taken.has(i)) free.push(i);
+    // Места раздаются снизу вверх, а номера — сверху вниз: младший номер достаётся
+    // самой верхней из свободных полок, поэтому свободные номера берём в обратном порядке.
+    const freeTopDown = [...free].reverse();
     // Отрезки: от низа зоны до первой закреплённой, между закреплёнными, от последней до верха.
     const edges = [zone.start, ...pinned.map(p => p.centre), zone.end];
     const lengths = edges.slice(1).map((edge, g) => Math.max(0, edge - edges[g]));
@@ -333,13 +342,13 @@ export function resolveShelves(parameters, rules, count, availableDepth = 0) {
     let cursor = 0;
     lengths.forEach((length, g) => {
       for (let j = 0; j < quota[g]; j++) {
-        rows.push({ centre: Math.round(edges[g] + length * (j + 0.5) / quota[g]), index: free[cursor] });
+        rows.push({ centre: Math.round(edges[g] + length * (j + 0.5) / quota[g]), index: freeTopDown[cursor] });
         cursor += 1;
       }
     });
     for (const p of pinned) rows.push({ centre: Math.round(p.centre), index: p.index });
   }
-  // Полки нумеруются снизу вверх, поэтому глубина каждой едет вместе со своим центром.
+  // Полки нумеруются сверху вниз, поэтому глубина каждой едет вместе со своим центром.
   rows.sort((a, b) => a.centre - b.centre || a.index - b.index);
   const sorted = rows.map(r => r.centre);
   for (let i = 1; i < sorted.length; i++) {
@@ -434,6 +443,15 @@ function computeBanding(instances, edgeThickness) {
     result.set(target.id, records);
   }
   return result;
+}
+
+// «1 правка», «2 правки», «5 правок»: по-русски окончание зависит от последней цифры.
+function pluralRu(count, one, few, many) {
+  const tens = Math.abs(count) % 100, last = tens % 10;
+  if (tens > 10 && tens < 20) return many;
+  if (last === 1) return one;
+  if (last >= 2 && last <= 4) return few;
+  return many;
 }
 
 // R-011: ручное переопределение накладывается на рассчитанное значение и не затирает его.
@@ -542,12 +560,16 @@ export function calculate(project) {
   if (shelves.errors.length) return invalid(shelves.errors);
   // Глубина проверяется для каждой полки отдельно: у каждой свой номер и своё значение.
   const depthErrors = shelves.depths.map((depth, i) => {
-    if (!(depth > 0)) return {level:'error',code:'SHELF_DOES_NOT_FIT',parameter:'shelfDepths',message:`Глубина полки ${i + 1}: ${depth} мм не помещается — доступная глубина ${Math.round(availableDepth)} мм.`};
-    if (depth > availableDepth + EPS) return {level:'error',code:'SHELF_DEPTH_TOO_BIG',parameter:'shelfDepths',message:`Глубина полки ${i + 1}: ${depth} мм больше доступной — внутри корпуса остаётся только ${Math.round(availableDepth)} мм.`};
+    if (!(depth > 0)) return {level:'error',code:'SHELF_DOES_NOT_FIT',parameter:'shelfDepths',message:`Глубина полки ${shelves.order[i] + 1}: ${depth} мм не помещается — доступная глубина ${Math.round(availableDepth)} мм.`};
+    if (depth > availableDepth + EPS) return {level:'error',code:'SHELF_DEPTH_TOO_BIG',parameter:'shelfDepths',message:`Глубина полки ${shelves.order[i] + 1}: ${depth} мм больше доступной — внутри корпуса остаётся только ${Math.round(availableDepth)} мм.`};
     return null;
   }).filter(Boolean);
   if (depthErrors.length) return invalid(depthErrors);
   const shelfDepths = shelves.depths;
+  // Полки нумеруются сверху вниз, а расставлены снизу вверх: наружу глубины и режимы
+  // отдаём по номерам полок — иначе глубина полки № 1 показала бы нижнюю.
+  const depthsByNumber = [];
+  shelves.order.forEach((inputIndex, row) => { depthsByNumber[inputIndex] = shelfDepths[row]; });
   const shelfDepth = shelfDepths[0] ?? Math.round(availableDepth);
 
   const trace = [
@@ -575,9 +597,9 @@ export function calculate(project) {
     trace.push({id:'R-012',target:'shelfZone',formula:`от низа ≥ ${template.rules.shelfBottomClearance} мм, от верха ≥ ${template.rules.shelfTopClearance} мм`,inputs:{H:p.height,C:p.floorGap,T:p.thickness,N:shelfCount},result:`зона ${Math.round(span.start)}…${Math.round(span.end)} мм`,explanation:`Правило ограничивает зону установки полок: не ближе ${template.rules.shelfBottomClearance} мм к низу корпуса и ${template.rules.shelfTopClearance} мм к низу столешницы для удобства доступа с инструментом. Само правило для столов, тут просто для наглядности. Высота каждой полки задаётся отдельно; если она не указана, полки распределяются внутри зоны равномерно.`});
     const depthReason = backThickness > 0 ? ` − задняя стенка ${backThickness} мм` : '';
     const doorReason = insetDoors ? ` − вкладная дверь ${p.thickness} мм и зазор ${template.rules.doorInsetGap} мм до её задней плоскости` : '';
-    const modes = shelfDepths.map((_, i) => shelfDepthModeAt(p, i));
-    const uniform = new Set(shelfDepths).size === 1;
-    trace.push({id:'R-017',target:'shelfDepth',formula:uniform && modes[0] === 'custom' ? 'по вводу оператора' : uniform ? `доступная глубина × ${template.rules.shelfDepthFractions?.[modes[0]] ?? 1}` : 'своя глубина для каждой полки',inputs:{D:p.depth,tb:backThickness,mount:backMount,doors:p.doors,doorMount,modes},result:shelfDepths.map((d, i) => `полка ${i + 1}: ${d} мм`).join(', '),explanation:`Полка не обязана идти на всю глубину: она откладывается от задней плоскости корпуса вперёд на заданную глубину, передний торец остаётся открытым и кромится. Глубина задаётся для каждой полки отдельно —${shelfDepths.map((d, i) => ` полка ${i + 1}: ${d} мм (${SHELF_DEPTH_MODES[modes[i]].name.toLowerCase()})`).join(';')}. Доступная глубина ${Math.round(availableDepth)} мм = глубина изделия ${p.depth} мм${depthReason}${doorReason}.`});
+    const modes = depthsByNumber.map((_, i) => shelfDepthModeAt(p, i));
+    const uniform = new Set(depthsByNumber).size === 1;
+    trace.push({id:'R-017',target:'shelfDepth',formula:uniform && modes[0] === 'custom' ? 'по вводу оператора' : uniform ? `доступная глубина × ${template.rules.shelfDepthFractions?.[modes[0]] ?? 1}` : 'своя глубина для каждой полки',inputs:{D:p.depth,tb:backThickness,mount:backMount,doors:p.doors,doorMount,modes},result:depthsByNumber.map((d, i) => `полка ${i + 1}: ${d} мм`).join(', '),explanation:`Полка не обязана идти на всю глубину: она откладывается от задней плоскости корпуса вперёд на заданную глубину, передний торец остаётся открытым и кромится. Глубина задаётся для каждой полки отдельно —${depthsByNumber.map((d, i) => ` полка ${i + 1}: ${d} мм (${SHELF_DEPTH_MODES[modes[i]].name.toLowerCase()})`).join(';')}. Доступная глубина ${Math.round(availableDepth)} мм = глубина изделия ${p.depth} мм${depthReason}${doorReason}.`});
     if (p.shelfRemovable) {
       const gap = template.rules.removableShelfGap;
       trace.push({id:'R-008',target:'removableShelf',formula:'проём − 2G по бокам; сзади вплотную к стенке, спереди вровень с корпусом',inputs:{W:p.width,T:p.thickness,G:gap,D:p.depth,E:p.edgeThickness},result:`зазор ${gap} мм с каждой боковой стороны`,explanation:`Съёмная полка не прикасается к боковинам: технологический зазор ${gap} мм остаётся с каждой боковой стороны, поэтому боковые торцы открыты. Сзади дополнительного зазора нет — полка доходит до задней стенки вплотную, — но кромка на заднем торце всё равно нужна: полка вынимается, её торец должен быть закрыт. Спереди полка вровень с корпусом, торец открыт.`});
@@ -644,11 +666,11 @@ export function calculate(project) {
 
   trace.push({id:'R-007',target:'edgeRules',formula:'торец закрыт плоскостью другой детали → кромка не нужна',inputs:{E:p.edgeThickness},result:`${parts.reduce((n, x) => n + x.edge.length, 0)} сторон`,explanation:'Кромка назначается автоматически по взаимному расположению деталей в сборке: если торец полностью закрыт плоскостью другой детали, кромка не нужна; если торец открыт хотя бы частично, на него назначается кромка. Обоснование по каждой стороне сохранено в детали.'});
   const overridden = parts.flatMap(x => x.edges.filter(e => e.overridden).map(e => `${x.name}: ${e.side}`));
-  trace.push({id:'R-011',target:'edgeOverrides',formula:'ручное значение поверх расчётного',inputs:{},result:overridden.length ? `${overridden.length} правок` : 'нет правок',explanation:overridden.length ? `Оператор вручную изменил кромку: ${overridden.join(', ')}. Расчётное значение по правилу R-007 сохранено и показывается как исходное.` : 'Ручных переопределений кромки нет, действуют значения правила R-007.'});
+  trace.push({id:'R-011',target:'edgeOverrides',applied: overridden.length > 0,formula:'ручное значение поверх расчётного',inputs:{},result:overridden.length ? `${overridden.length} ${pluralRu(overridden.length, 'правка', 'правки', 'правок')}` : 'нет правок',explanation:overridden.length ? `Оператор вручную изменил кромку: ${overridden.join(', ')}. Расчётное значение по правилу R-007 сохранено и показывается как исходное.` : 'Ручных переопределений кромки нет, действуют значения правила R-007.'});
   trace.push({id:'R-010',target:'cutSize',formula:'габарит детали − E по каждому открытому торцу',inputs:{E:p.edgeThickness},result:'в раскрой',explanation:`Размер в раскрой уменьшается на толщину кромки ${p.edgeThickness} мм по каждому открытому торцу. После кромления деталь занимает ровно тот объём, который отведён ей в сборке, поэтому внешний габарит изделия сохраняется.`});
 
   trace.push({id:'R-009',target:'assembly',formula:'единая система координат, мм',inputs:{W:p.width,H:p.height,D:p.depth,T:p.thickness,C:p.floorGap},result:`${instances.length} экз.`,explanation:`Положение каждой детали задано в общей системе координат: X — ширина, Y — высота, Z — глубина, начало — центр основания на уровне пола. Координаты указывают центр детали. Экземпляров: ${instances.length}.`});
-  return {valid:true,schemaVersion:SCHEMA_VERSION,rulesVersion:RULES_VERSION,template:template.id,templateName:template.name,bounds:{width:p.width,height:p.height,depth:p.depth},bodyHeight,parts,warnings:validation.warnings,trace,overall:{width:Math.max(...instances.map(i=>i.max.x))-Math.min(...instances.map(i=>i.min.x)),height:Math.max(...instances.map(i=>i.max.y))-Math.min(...instances.map(i=>i.min.y)),depth:Math.max(...instances.map(i=>i.max.z))-Math.min(...instances.map(i=>i.min.z))},rules:{floorGap:p.floorGap,floorGapRule:'R-001',doorGap:template.rules.doorGap,doorGapBetween:template.rules.doorGapBetween,doorStandoff:template.rules.doorStandoff,doorInsetGap:template.rules.doorInsetGap,doorMount,removableShelfGap:template.rules.removableShelfGap,edgeThickness:p.edgeThickness,shelfTopClearance:template.rules.shelfTopClearance,shelfBottomClearance:template.rules.shelfBottomClearance,shelfCount,shelfDepth,shelfOrder:shelves.order,shelfDepths:shelfDepths.map(d => Math.round(d)),shelfDepthModes:shelfDepths.map((_, i) => shelfDepthModeAt(p, i)),shelfDepthAvailable:Math.round(availableDepth),backPanel:back.id,backPanelMount:backMount,backPanelThickness:backThickness,backPanelBandable:back.bandable !== false,carcassDepth,depthReserved,plinthRecess,topOverhangSide:p.topOverhangSide,topOverhangFront:p.topOverhangFront,carcassTop},assembly:toAssembly(instances)};
+  return {valid:true,schemaVersion:SCHEMA_VERSION,rulesVersion:RULES_VERSION,template:template.id,templateName:template.name,bounds:{width:p.width,height:p.height,depth:p.depth},bodyHeight,parts,warnings:validation.warnings,trace,overall:{width:Math.max(...instances.map(i=>i.max.x))-Math.min(...instances.map(i=>i.min.x)),height:Math.max(...instances.map(i=>i.max.y))-Math.min(...instances.map(i=>i.min.y)),depth:Math.max(...instances.map(i=>i.max.z))-Math.min(...instances.map(i=>i.min.z))},rules:{floorGap:p.floorGap,floorGapRule:'R-001',doorGap:template.rules.doorGap,doorGapBetween:template.rules.doorGapBetween,doorStandoff:template.rules.doorStandoff,doorInsetGap:template.rules.doorInsetGap,doorMount,removableShelfGap:template.rules.removableShelfGap,edgeThickness:p.edgeThickness,shelfTopClearance:template.rules.shelfTopClearance,shelfBottomClearance:template.rules.shelfBottomClearance,shelfCount,shelfDepth,shelfOrder:shelves.order,shelfDepths:depthsByNumber.map(d => Math.round(d)),shelfDepthModes:depthsByNumber.map((_, i) => shelfDepthModeAt(p, i)),shelfDepthAvailable:Math.round(availableDepth),backPanel:back.id,backPanelMount:backMount,backPanelThickness:backThickness,backPanelBandable:back.bandable !== false,carcassDepth,depthReserved,plinthRecess,topOverhangSide:p.topOverhangSide,topOverhangFront:p.topOverhangFront,carcassTop},assembly:toAssembly(instances)};
 }
 
 export function exportCsv(result) {

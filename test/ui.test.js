@@ -506,4 +506,57 @@ await test('UI-27: сохранённый проект открывается т
   assert.equal($('#status').textContent, '✓ Расчёт корректен');
 });
 
+await test('UI-28: развёрнутый чертёж детали не обрезает ленту остальных', () => {
+  const host = window.document.querySelector('#partsDrawing');
+  const cards = () => [...host.querySelectorAll('[data-part-id]')];
+  const total = cards().length;
+  assert.ok(total > 3, 'схемы деталей отрисованы');
+  assert.equal(host.classList.contains('has-selection'), false, 'по умолчанию показан общий список');
+  cards()[0].dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal(host.classList.contains('has-selection'), true, 'чертёж развёрнут');
+  const detail = host.querySelector('.part-detail');
+  assert.ok(detail, 'у развёрнутого чертежа свой контейнер');
+  assert.equal(detail.querySelectorAll('[data-part-id]').length, 1);
+  assert.equal(detail.querySelector('.part-card').classList.contains('expanded'), true);
+  const strip = host.querySelector('.parts-strip');
+  assert.ok(strip, 'остальные карточки собраны в отдельную ленту');
+  assert.equal(strip.querySelectorAll('[data-part-id]').length, total - 1, 'остальные детали никуда не делись');
+  // Лента — это та же сетка, что и при объёмной визуализации: карточки не обрезаны, а прокручиваются.
+  const css = readFileSync(path.join(ROOT, 'public', 'styles.css'), 'utf8');
+  const columns = 'grid-template-columns:repeat(auto-fit,minmax(125px,1fr))';
+  assert.match(css, new RegExp(`\\.parts-drawing\\{[^}]*${columns.replace(/[()]/g, m => '\\' + m)}[^}]*\\}`), 'сетка общего списка');
+  assert.match(css, new RegExp(`\\.parts-strip\\{[^}]*${columns.replace(/[()]/g, m => '\\' + m)}[^}]*overflow:auto[^}]*\\}`), 'лента — та же сетка и с прокруткой');
+  // Повторный клик возвращает общий список.
+  detail.querySelector('[data-part-id]').dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal(host.classList.contains('has-selection'), false);
+  assert.equal(host.querySelector('.part-detail'), null);
+  assert.equal(cards().length, total);
+});
+
+await test('UI-29: в расчёте показано только то, что применено', () => {
+  // Чистый проект: ручных правок кромки нет, значит правило R-011 не применялось.
+  window.document.querySelector('#newProject').dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal($('#status').textContent, '✓ Расчёт корректен');
+  assert.equal(/нет правок/.test($('#trace').textContent), false, 'неприменённое правило не показываем');
+  assert.equal(/Ручная кромка/.test($('#trace').textContent), false);
+  assert.match($('#trace').textContent, /Кромка по смежности/, 'применённые правила остались на месте');
+  assert.match($('#trace').textContent, /Габарит изделия/);
+  // Появилась ручная правка — правило применено и снова в расчёте.
+  toggle('Боковина левая', 'top', true);
+  assert.match($('#trace').textContent, /Ручная кромка/);
+  assert.match($('#trace').textContent, /Оператор вручную изменил кромку: Боковина левая/);
+});
+
+await test('UI-30: полки нумеруются сверху вниз', () => {
+  window.document.querySelector('#newProject').dispatchEvent(new window.Event('click', { bubbles: true }));
+  setParam('shelfCount', 2);
+  const [first, second] = shelfFields().map(Number);
+  assert.ok(first > second, `полка № 1 выше полки № 2, а показано ${first} и ${second}`);
+  // Номер — это имя полки, а не её место: закреплённая внизу полка № 1 там и остаётся.
+  setHeight(0, 200);
+  assert.equal(shelfFields()[0], '200', 'полка № 1 стоит там, где её закрепили');
+  assert.ok(Number(shelfFields()[1]) > 200, 'полка № 2 осталась выше');
+  assert.equal($('#status').textContent, '✓ Расчёт корректен');
+});
+
 assert.equal(typeof app, 'object');
