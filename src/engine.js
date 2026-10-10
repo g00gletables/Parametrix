@@ -117,10 +117,13 @@ function buildInstances(p, template, g) {
   list.push(instance('side-right-1', 'side-right', 'Боковина правая', [halfW - T, C, -halfD], [halfW, carcassTop, halfD], T));
   list.push(instance('bottom-1', 'bottom', 'Дно', [-innerHalf, C, -halfD], [innerHalf, C + T, halfD], T));
 
-  // Столешница лежит поверх корпуса и фасадов, поэтому свесы не ограничены габаритом корпуса.
+  // Столешница лежит поверх корпуса и фасадов. При закрытых дверях её передний край доходит
+  // до лицевой плоскости фасада (корпус + отступ + толщина двери), иначе она оставалась бы
+  // по глубине корпуса и двери торчали из-под неё. Свес спереди отсчитывается уже от фасада.
+  const facadeFront = p.doors > 0 ? halfD + template.rules.doorStandoff + T : halfD;
   list.push(instance('top-1', 'top', 'Столешница',
     [-(halfW + g.topOverhangSide), carcassTop, -halfD],
-    [halfW + g.topOverhangSide, carcassTop + T, halfD + g.topOverhangFront], T));
+    [halfW + g.topOverhangSide, carcassTop + T, facadeFront + g.topOverhangFront], T));
 
   if (back > 0) {
     list.push(inset
@@ -371,7 +374,7 @@ export function calculate(project) {
     {id:'R-001',target:'floorGap',formula:'из правил шаблона',inputs:{},result:p.floorGap,explanation:`Зазор снизу ${p.floorGap} мм задан правилом шаблона «${template.name}». Пользователь его не вводит.`},
     {id:'R-002',target:'bodyHeight',formula:'H − T − C',inputs:{H:p.height,T:p.thickness,C:p.floorGap},result:bodyHeight,explanation:`${bodyHeight} мм = общая высота ${p.height} мм − столешница ${p.thickness} мм − зазор от пола ${p.floorGap} мм. Это высота корпуса между полом и низом столешницы.`},
     {id:'R-003',target:'innerWidth',formula:'W − 2T',inputs:{W:p.width,T:p.thickness},result:innerWidth,explanation:`${innerWidth} мм = внешняя ширина ${p.width} мм − левая и правая боковины по ${p.thickness} мм.`},
-    {id:'R-014',target:'countertop',formula:'W + 2·свес; D + свес спереди',inputs:{W:p.width,D:p.depth,side:p.topOverhangSide,front:p.topOverhangFront},result:`${p.width + 2*p.topOverhangSide} × ${p.depth + p.topOverhangFront}`,explanation:`Тумбочка — это мини-столешница: она всегда лежит поверх боковин, дна и фасадов и закрывает их сверху. Свес по бокам ${p.topOverhangSide} мм и спереди ${p.topOverhangFront} мм, сзади вровень. Задняя стенка при этом остаётся под столешницей и закрывает только стенки по высоте.`},
+    {id:'R-014',target:'countertop',formula:'W + 2·свес; до лицевой плоскости фасада + свес спереди',inputs:{W:p.width,D:p.depth,side:p.topOverhangSide,front:p.topOverhangFront},result:`${p.width + 2*p.topOverhangSide} × ${p.depth + p.topOverhangFront}`,explanation:`Тумбочка — это мини-столешница: она всегда лежит поверх боковин, дна и фасадов и закрывает их сверху. Свес по бокам ${p.topOverhangSide} мм и спереди ${p.topOverhangFront} мм, сзади вровень. Задняя стенка при этом остаётся под столешницей и закрывает только стенки по высоте.`},
     {id:'R-015',target:'plinth',formula:`габарит − 2·${plinthRecess} мм, высота = зазору от пола`,inputs:{W:p.width,D:p.depth,C:p.floorGap},result:`${p.width - 2*plinthRecess} × ${p.depth - 2*plinthRecess} × ${p.floorGap}`,explanation:`Цоколь закрывает зазор от пола и утоплен на ${plinthRecess} мм с каждой стороны, поэтому по периметру получается выемка, за которую изделие удобно брать. По высоте он равен зазору ${p.floorGap} мм, а не толщине материала — иначе изделие встало бы выше заданного.`}
   ];
 

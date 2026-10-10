@@ -5,6 +5,15 @@ import { VIEW_PRESETS, buildScene, cameraPosition } from '/src/viewer.js';
 let project = structuredClone(DEFAULT_PROJECT);
 let result = calculate(project);
 const $ = selector => document.querySelector(selector);
+// target в трассировке — машинный ключ, поэтому подписи переводятся здесь, а не в движке.
+const TRACE_LABELS = {
+  floorGap: 'Нижний зазор', bodyHeight: 'Высота корпуса', innerWidth: 'Внутренняя ширина',
+  countertop: 'Столешница', plinth: 'Цоколь', shelfZone: 'Зона полок',
+  removableShelf: 'Съёмная полка', fixedShelf: 'Стационарная полка',
+  doorGap: 'Зазоры фасада', doorSize: 'Размер фасада', backPanel: 'Задняя стенка',
+  edgeRules: 'Кромка по смежности', edgeOverrides: 'Ручная кромка',
+  cutSize: 'Размер в раскрой', assembly: 'Сборка'
+};
 const EDGE_LABELS = { left: 'Лево', right: 'Право', top: 'Верх', bottom: 'Низ', front: 'Перед', back: 'Зад' };
 const inputs = [...document.querySelectorAll('[data-param]')];
 let selectedPartId = null;
@@ -47,15 +56,23 @@ function renderDynamicControls() {
   if (mountRow) mountRow.hidden = (project.parameters.backPanel || 'none') === 'none';
 }
 
+// Пока ввод некорректен, спецификацию не очищаем: оператор видит последний годный расчёт
+// и сообщение об ошибке, а не пустую таблицу.
+let lastGoodResult = null;
+
 function renderResult() {
+  if (result.valid) lastGoodResult = result;
+  const stale = !result.valid && !result.stub && lastGoodResult !== null;
+  const shown = result.valid || result.stub ? result : lastGoodResult;
   const status = $('#status');
   status.textContent = result.stub ? `ℹ ${result.templateName}: шаблон в разработке` : (result.valid ? '✓ Расчёт корректен' : '✕ Требуется исправление');
   status.classList.toggle('error', !result.valid && !result.stub);
   $('#modelStatus').textContent = model3dFailed ? '3D недоступна — ниже показана схема деталей' : (result.stub ? 'Шаблон не реализован' : (result.valid ? 'Модель актуальна' : 'Модель не подтверждена'));
   $('#summary').innerHTML = result.bounds ? `<div><span>Изделие</span><b>${result.templateName}</b></div><div><span>Внешний габарит</span><b>${result.bounds.width} × ${result.bounds.height} × ${result.bounds.depth} мм</b></div>` + (result.rules ? `<div><span>Нижний зазор</span><b>${result.rules.floorGap} мм · правило ${result.rules.floorGapRule}</b></div><div><span>Высота корпуса</span><b>${result.bodyHeight} мм</b></div>` : '') + `<div><span>Деталей</span><b>${result.parts.length}</b></div>` : '';
-  $('#warnings').innerHTML = result.warnings.length ? result.warnings.map(w => `<div class="${w.level}">${w.message}</div>`).join('') : '<span style="color:#7a8188;font-size:11px">Нет предупреждений.</span>';
-  $('#trace').innerHTML = result.trace.map(t => `<div class="trace-item"><b>${t.target}</b><code>${t.formula}</code><span>${t.explanation}</span></div>`).join('');
-  $('#parts').innerHTML = result.parts.map(p => {
+  $('#warnings').innerHTML = (result.warnings.length ? result.warnings.map(w => `<div class="${w.level}">${w.message}</div>`).join('') : '<span style="color:#7a8188;font-size:11px">Нет предупреждений.</span>') + (stale ? '<div class="warning">Ниже показан последний корректный расчёт — размеры не обновятся, пока ошибка не исправлена.</div>' : '');
+  $('#trace').innerHTML = result.trace.map(t => `<div class="trace-item"><b>${TRACE_LABELS[t.target] || t.target}</b><code>${t.id}</code><code>${t.formula}</code><span>${t.explanation}</span></div>`).join('');
+  $('#parts').classList.toggle('stale', stale);
+  $('#parts').innerHTML = (shown?.parts || []).map(p => {
     const manual = (p.edges || []).some(e => e.overridden);
     const boxes = (p.edges || []).map(e => `<label class="edge-check${e.overridden ? ' manual' : ''}" title="${e.reason.replaceAll('"', '&quot;')}"><input type="checkbox" data-edge-part="${p.id}" data-edge-side="${e.side}"${e.banded ? ' checked' : ''}>${EDGE_LABELS[e.side] || e.side}</label>`).join('');
     const reset = manual ? `<button type="button" class="edge-reset" data-edge-reset="${p.id}" title="Вернуть значения, рассчитанные по правилу R-007">↺ расчёт</button>` : '';
@@ -64,7 +81,7 @@ function renderResult() {
   }).join('');
   $('#ruleVersion').textContent = `Правила ${result.rulesVersion} · схема ${result.schemaVersion}`;
   $('#projectVersion').textContent = `rules ${result.rulesVersion}`;
-  renderPartsDrawing(result);
+  renderPartsDrawing(shown || result);
   renderDynamicControls();
 }
 function recalculate() {
@@ -111,13 +128,34 @@ $('#shelfHeights').addEventListener('input', e => {
   else project.parameters.shelfHeights[Number(input.dataset.shelfIndex)] = value;
   recalculate();
 });
-$('#recalculate').addEventListener('click', readInputs);
+const HINTS_KEY = 'parametrix:hideHints';
+function applyHintsPreference(hidden) {
+  document.body.classList.toggle('hide-hints', hidden);
+  try { window.localStorage.setItem(HINTS_KEY, hidden ? '1' : '0'); } catch { /* приватный режим */ }
+}
+$('#hideHints').addEventListener('change', e => applyHintsPreference(e.target.checked));
+try {
+  if (window.localStorage.getItem(HINTS_KEY) === '1') { $('#hideHints').checked = true; applyHintsPreference(true); }
+} catch { /* приватный режим */ }
 $('#newProject').addEventListener('click', () => { project = structuredClone(DEFAULT_PROJECT); project.id = crypto.randomUUID(); project.edgeOverrides = {}; selectedPartId = null; renderInputs(); recalculate(); });
-$('#saveProject').addEventListener('click', () => { const blob = new Blob([JSON.stringify(project,null,2)], {type:'application/json'}); const a = Object.assign(document.createElement('a'), {href:URL.createObjectURL(blob),download:`${project.name.replace(/[^\p{L}\p{N}_-]+/gu,'_')}.json`}); a.click(); URL.revokeObjectURL(a.href); });
+// Файл проекта = параметры (источник правды) + производный снимок раскроя, чтобы по файлу
+// было видно готовое изделие без запуска расчёта. При загрузке снимок игнорируется.
+function projectPayload() {
+  const specification = (result.parts || []).map(p => ({
+    id: p.id, name: p.name, quantity: p.quantity,
+    length: p.length, width: p.width, thickness: p.thickness, material: p.material,
+    edge: p.edge, overridden: p.edges.some(e => e.overridden), rules: p.trace
+  }));
+  return { ...project, snapshot: {
+    generatedAt: new Date().toISOString(), rulesVersion: result.rulesVersion,
+    valid: result.valid === true, overall: result.overall || null, specification
+  } };
+}
+$('#saveProject').addEventListener('click', () => { const blob = new Blob([JSON.stringify(projectPayload(),null,2)], {type:'application/json'}); const a = Object.assign(document.createElement('a'), {href:URL.createObjectURL(blob),download:`${project.name.replace(/[^\p{L}\p{N}_-]+/gu,'_')}.json`}); a.click(); URL.revokeObjectURL(a.href); });
 $('#loadProject').addEventListener('click', () => $('#fileInput').click());
 $('#fileInput').addEventListener('change', async e => { const file=e.target.files[0]; if(!file)return; try { const loaded=JSON.parse(await file.text()); if(!loaded.parameters || !PRODUCT_TEMPLATES[loaded.template]) throw new Error('Неподдерживаемый формат проекта'); project={...DEFAULT_PROJECT,...loaded,parameters:{...DEFAULT_PROJECT.parameters,...loaded.parameters},edgeOverrides:{...(loaded.edgeOverrides||{})}};
     if (!Number.isFinite(project.parameters.shelfCount)) project.parameters.shelfCount = project.parameters.shelf ? 1 : 0;
-    delete project.parameters.shelf; renderInputs(); recalculate(); } catch(error) { alert(`Не удалось открыть проект: ${error.message}`); } e.target.value=''; });
+    delete project.parameters.shelf; delete project.snapshot; renderInputs(); recalculate(); } catch(error) { alert(`Не удалось открыть проект: ${error.message}`); } e.target.value=''; });
 $('#exportCsv').addEventListener('click', () => { if(!result.valid)return alert('Экспорт заблокирован: сначала исправьте ошибки расчёта.'); const blob=new Blob(['\ufeff'+exportCsv(result)],{type:'text/csv;charset=utf-8'}); const a=Object.assign(document.createElement('a'),{href:URL.createObjectURL(blob),download:'specification.csv'}); a.click(); URL.revokeObjectURL(a.href); });
 
 function renderPartsDrawing(r) {

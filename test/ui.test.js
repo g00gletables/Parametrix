@@ -181,7 +181,13 @@ await test('UI-14: установка стенки внутрь корпуса �
   assert.equal(boxOf('Боковина левая', 'back').checked, true, 'задний торец боковины снова открыт');
 });
 
-await test('UI-10: строковые значения select не превращаются в NaN', async () => {
+let lastPayload = null;
+
+await test('UI-10: строковые значения select не превращаются в NaN, а файл хранит весь раскрой', async () => {
+  // Фасады включаем здесь же, чтобы проверить, что они попадают в файл.
+  const doors = window.document.querySelector('[data-param="doors"]');
+  doors.value = '2';
+  doors.dispatchEvent(new window.Event('change', { bubbles: true }));
   const save = window.document.querySelector('#saveProject');
   let payload = null;
   globalThis.Blob = class { constructor(parts) { payload = parts[0]; } };
@@ -194,6 +200,81 @@ await test('UI-10: строковые значения select не превра�
   assert.equal(saved.parameters.shelfCount, 3);
   assert.equal(saved.parameters.width, 900);
   assert.deepEqual(saved.edgeOverrides, { 'side-left': { bottom: false } });
+  assert.equal(saved.parameters.doors, 2);
+
+  // Файл изделия содержит не только параметры, но и готовый раскрой.
+  const spec = saved.snapshot.specification;
+  assert.equal(spec.length, window.document.querySelectorAll('#parts tr').length,
+    'в файле столько же позиций, сколько в спецификации');
+  for (const row of spec) {
+    assert.ok(Number.isFinite(row.length) && Number.isFinite(row.width) && Number.isFinite(row.thickness),
+      `${row.id}: размеры на месте`);
+    assert.ok(Array.isArray(row.edge), `${row.id}: кромка на месте`);
+  }
+  assert.ok(spec.some(r => r.name === 'Дверь'), 'фасады видны в файле');
+  assert.ok(spec.some(r => r.name === 'Полка'), 'полки видны в файле');
+  assert.equal(saved.snapshot.valid, true);
+  assert.ok(saved.snapshot.overall.width >= 900, 'общий габарит сохранён');
+  lastPayload = payload;
+});
+
+await test('UI-15: снимок раскроя в файле не подменяет расчёт при загрузке', async () => {
+  const doctored = JSON.parse(lastPayload);
+  doctored.snapshot = {
+    generatedAt: 'x', rulesVersion: '0', valid: true, overall: { width: 1, height: 1, depth: 1 },
+    specification: [{ id: 'top', name: 'Подделка', quantity: 9, length: 1, width: 1, thickness: 1, material: 'x', edge: [], rules: [] }]
+  };
+  const file = new window.File([JSON.stringify(doctored)], 'p.json', { type: 'application/json' });
+  const input = window.document.querySelector('#fileInput');
+  Object.defineProperty(input, 'files', { value: [file], configurable: true });
+  input.dispatchEvent(new window.Event('change', { bubbles: true }));
+  await new Promise(resolve => setTimeout(resolve, 60));
+  assert.equal(rowOf('Подделка'), undefined, 'спецификация пересчитана, а не взята из файла');
+  assert.ok(rowOf('Столешница'), 'столешница на месте');
+  assert.ok(rowOf('Дверь'), 'фасады из параметров восстановлены');
+});
+
+await test('UI-16: чекбокс «Скрыть подсказки» прячет пояснения и запоминает выбор', () => {
+  const box = window.document.querySelector('#hideHints');
+  assert.ok(box, 'чекбокс есть');
+  assert.ok(window.document.querySelectorAll('.left-panel .hint').length > 0, 'подсказки есть');
+  box.checked = true;
+  box.dispatchEvent(new window.Event('change', { bubbles: true }));
+  assert.equal(window.document.body.classList.contains('hide-hints'), true, 'класс для CSS выставлен');
+  assert.equal(window.localStorage.getItem('parametrix:hideHints'), '1', 'выбор запомнен');
+  box.checked = false;
+  box.dispatchEvent(new window.Event('change', { bubbles: true }));
+  assert.equal(window.document.body.classList.contains('hide-hints'), false);
+  assert.equal(window.localStorage.getItem('parametrix:hideHints'), '0');
+});
+
+await test('UI-18: при ошибке ввода спецификация не исчезает, а помечается как устаревшая', () => {
+  const count = window.document.querySelector('[data-param="shelfCount"]');
+  count.value = '1';
+  count.dispatchEvent(new window.Event('change', { bubbles: true }));
+  const before = window.document.querySelectorAll('#parts tr').length;
+  assert.ok(before > 0);
+  const height = window.document.querySelector('#shelfHeights [data-shelf-index="0"]');
+  height.value = '30';
+  height.dispatchEvent(new window.Event('input', { bubbles: true }));
+  assert.ok($('#status').textContent.startsWith('✕'), 'расчёт помечен как ошибочный');
+  assert.equal(window.document.querySelectorAll('#parts tr').length, before, 'таблица не опустела');
+  assert.equal(window.document.querySelector('#parts').classList.contains('stale'), true, 'помечена как устаревшая');
+  assert.match($('#warnings').textContent, /последний корректный расчёт/);
+  height.value = '300';
+  height.dispatchEvent(new window.Event('input', { bubbles: true }));
+  assert.equal(window.document.querySelector('#parts').classList.contains('stale'), false, 'пометка снята');
+  assert.equal($('#status').textContent, '✓ Расчёт корректен');
+});
+
+await test('UI-17: в расчёте русские подписи, а не машинные ключи', () => {
+  const text = window.document.querySelector('#trace').textContent;
+  assert.match(text, /Высота корпуса/);
+  assert.match(text, /Внутренняя ширина/);
+  assert.match(text, /Столешница/);
+  assert.match(text, /Нижний зазор/);
+  assert.doesNotMatch(text, /bodyHeight|innerWidth|floorGap|cutSize|edgeRules/, 'машинные ключи не показываются');
+  assert.match(text, /R-002/, 'номер правила остался для сверки со спецификацией');
 });
 
 assert.equal(typeof app, 'object');

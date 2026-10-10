@@ -194,6 +194,56 @@ test('VL-06: validateInput отделяет ошибки от предупреж
   assert.equal(Array.isArray(v.warnings), true);
 });
 
+test('CT-01: столешница лежит поверх всего изделия и накрывает его по габариту', () => {
+  const r = calculate(project());
+  const top = r.assembly.instances.find(i => i.id === 'top-1');
+  assert.deepEqual(top.size, { x: 800, y: 16, z: 450 });
+  assert.equal(top.position.y - top.size.y / 2, r.rules.carcassTop, 'низ столешницы = H − T');
+  // Ничто, кроме самой столешницы, не поднимается выше её низа.
+  for (const i of r.assembly.instances.filter(x => x.id !== 'top-1')) {
+    assert.ok(i.position.y + i.size.y / 2 <= r.rules.carcassTop + 1e-9, `${i.id} торчит над корпусом`);
+  }
+  // По ширине и глубине она ровно по наружному габариту, свесов по умолчанию нет.
+  assert.equal(top.position.x - top.size.x / 2, -r.bounds.width / 2);
+  assert.equal(top.position.z + top.size.z / 2, r.bounds.depth / 2);
+});
+
+test('CT-02: при дверях столешница доходит до лицевой плоскости фасада', () => {
+  for (const doors of [1, 2]) {
+    const r = calculate(project({ doors }));
+    const top = r.assembly.instances.find(i => i.id === 'top-1');
+    const topFront = top.position.z + top.size.z / 2;
+    const doorFront = Math.max(...r.assembly.instances.filter(i => i.partId === 'door').map(i => i.position.z + i.size.z / 2));
+    assert.equal(topFront, doorFront, `столешница накрывает фасад, doors=${doors}`);
+    assert.equal(topFront, r.bounds.depth / 2 + r.rules.doorStandoff + 16, 'корпус + отступ + толщина двери');
+    assert.equal(r.overall.depth, r.bounds.depth + r.rules.doorStandoff + 16);
+    // Дверь не упирается в столешницу: между ними остаётся зазор R-005.
+    const doorTop = Math.max(...r.assembly.instances.filter(i => i.partId === 'door').map(i => i.position.y + i.size.y / 2));
+    assert.equal(r.rules.carcassTop - doorTop, r.rules.doorGap);
+  }
+});
+
+test('CT-03: свесы отсчитываются от фасада и увеличивают общий габарит', () => {
+  const r = calculate(project({ doors: 2, topOverhangSide: 20, topOverhangFront: 30 }));
+  const top = r.assembly.instances.find(i => i.id === 'top-1');
+  assert.deepEqual(top.size, { x: 840, y: 16, z: 30 + 18 + 450 });
+  assert.equal(r.overall.width, 840);
+  assert.equal(r.overall.depth, 450 + 18 + 30);
+  // Без дверей свес спереди отсчитывается от корпуса.
+  const plain = calculate(project({ topOverhangFront: 30 }));
+  assert.equal(plain.overall.depth, 480);
+});
+
+test('CT-04: задняя стенка остаётся под столешницей при любом способе установки', () => {
+  for (const backPanelMount of ['overlay', 'inset']) {
+    const r = calculate(project({ backPanel: 'body', backPanelMount }));
+    const back = r.assembly.instances.find(i => i.id === 'back-1');
+    const top = r.assembly.instances.find(i => i.id === 'top-1');
+    assert.equal(back.position.y + back.size.y / 2, top.position.y - top.size.y / 2,
+      `стенка упирается в низ столешницы, ${backPanelMount}`);
+  }
+});
+
 test('TP-01: шаблон-заглушка не падает и не выдаёт детали', () => {
   for (const id of ['reception', 'doors', 'wardrobe']) {
     const r = calculate(project({}, id));
@@ -557,14 +607,17 @@ test('DR-05: фасады с зазорами дают ровно наружну
 test('DR-06: фасад отнесён от корпуса, глубина корпуса при этом не меняется', () => {
   const r = calculate(project({ doors: 1 }));
   const door = r.assembly.instances.find(i => i.partId === 'door');
-  const top = r.assembly.instances.find(i => i.id === 'top-1');
-  const carcassFront = top.position.z + top.size.z / 2;
+  // Передняя плоскость корпуса — это боковина: столешница с прошлого изменения выходит за неё,
+  // поэтому мерить по ней больше нельзя.
+  const carcassFront = Math.max(...r.assembly.instances
+    .filter(i => ['side-left', 'side-right', 'bottom'].includes(i.partId))
+    .map(i => i.position.z + i.size.z / 2));
   assert.equal(door.position.z - door.size.z / 2 - carcassFront, r.rules.doorStandoff, 'отступ фасада от передней плоскости корпуса');
   const depth = list => {
     const z = list.map(i => [i.position.z - i.size.z / 2, i.position.z + i.size.z / 2]);
     return Math.max(...z.map(a => a[1])) - Math.min(...z.map(a => a[0]));
   };
-  const carcass = r.assembly.instances.filter(i => i.partId !== 'door');
+  const carcass = r.assembly.instances.filter(i => !['door', 'top'].includes(i.partId));
   assert.equal(depth(carcass), r.bounds.depth, 'корпус остаётся в заданной глубине');
   assert.equal(depth(r.assembly.instances), r.bounds.depth + r.rules.doorStandoff + 16, 'фасад добавляется спереди');
 });
