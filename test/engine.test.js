@@ -865,15 +865,24 @@ test('SD-03: доступная глубина учитывает заднюю �
   assert.equal(insetBack.rules.shelfDepthAvailable, 434, '450 − 16 мм стенки');
   assert.equal(instanceById(insetBack, 'shelf-1').size.z, 434);
   const insetDoor = calculate(project({ shelfCount: 1, doors: 1, doorMount: 'inset' }));
-  assert.equal(insetDoor.rules.shelfDepthAvailable, 434, '450 − 16 мм двери');
-  assert.equal(instanceById(insetDoor, 'shelf-1').size.z, 434);
-  // Полка останавливается у задней плоскости двери, а не в её середине.
+  assert.equal(insetDoor.rules.shelfDepthAvailable, 432, '450 − 16 мм двери − 2 мм зазора');
+  assert.equal(instanceById(insetDoor, 'shelf-1').size.z, 432);
+  // Полка останавливается перед дверью с тем же зазором, что оставлен по периметру фасада.
+  const gap = getTemplate('cabinet-base').rules.doorInsetGap;
+  assert.equal(gap, 2, 'зазор до двери задаётся правилом шаблона');
   const shelfFront = instanceById(insetDoor, 'shelf-1').position.z + instanceById(insetDoor, 'shelf-1').size.z / 2;
   const doorBack = instanceById(insetDoor, 'door-1').position.z - instanceById(insetDoor, 'door-1').size.z / 2;
-  assert.equal(shelfFront, doorBack);
+  assert.equal(doorBack - shelfFront, gap, 'передний торец не трёт по фасаду');
+  // Накладная дверь стоит снаружи с отступом, поэтому до полки остаётся тот же зазор.
+  const overlayDoor = calculate(project({ shelfCount: 1, doors: 1 }));
+  const overlayShelfFront = instanceById(overlayDoor, 'shelf-1').position.z + instanceById(overlayDoor, 'shelf-1').size.z / 2;
+  const overlayDoorBack = instanceById(overlayDoor, 'door-1').position.z - instanceById(overlayDoor, 'door-1').size.z / 2;
+  assert.equal(overlayDoorBack - overlayShelfFront, gap, 'накладной фасад стоит с отступом от корпуса');
   const both = calculate(project({ shelfCount: 1, doors: 1, doorMount: 'inset', backPanel: 'body', backPanelMount: 'inset', shelfDepthMode: 'half' }));
-  assert.equal(both.rules.shelfDepthAvailable, 418, '450 − 16 − 16');
-  assert.equal(instanceById(both, 'shelf-1').size.z, 209, 'половина от 418, округлённая');
+  assert.equal(both.rules.shelfDepthAvailable, 416, '450 − 16 − 16 − 2');
+  assert.equal(instanceById(both, 'shelf-1').size.z, 208, 'половина от 416, округлённая');
+  // Дверей две или одна — полку это не меняет: занимаемая толщина одна и та же.
+  assert.equal(calculate(project({ shelfCount: 1, doors: 2, doorMount: 'inset' })).rules.shelfDepthAvailable, 432);
 });
 
 test('SD-04: глубина полки не меняет высоты и не ломает кромку', () => {

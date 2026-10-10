@@ -181,7 +181,6 @@ function buildInstances(p, template, g) {
   // Внутреннее пространство: от задней стенки (она занимает задние tb мм) до передней плоскости
   // корпуса или до вкладной двери, которая сидит в проёме и занимает его передние T мм.
   const zInteriorBack = back > 0 ? zRear + back : zRear;
-  const zInteriorFront = insetDoors ? zCarcassFront - T : zCarcassFront;
   const list = [];
 
   // Цоколь утоплен на recess со всех сторон — получается выемка, за которую удобно браться.
@@ -493,9 +492,14 @@ export function calculate(project) {
     return invalid([{level:'error',code:'DEPTH_TOO_SMALL',parameter:'depth',message:`Глубины ${p.depth} мм не хватает: ${backThickness ? `задняя стенка ${backThickness} мм` : ''}${backThickness && p.doors > 0 && !insetDoors ? ' и ' : ''}${p.doors > 0 && !insetDoors ? `накладной фасад ${template.rules.doorStandoff + p.thickness} мм` : ''} занимают ${depthReserved} мм из габарита, на корпус ничего не остаётся.`}]);
   }
   // Доступная глубина внутреннего пространства: от задней стенки до передней плоскости корпуса
-  // или до вкладной двери, которая занимает его передние T мм.
+  // или до вкладной двери. Вкладная дверь занимает передние T мм проёма, и полка останавливается
+  // не вплотную к ней, а с зазором doorInsetGap — тем же, что оставлен по периметру двери: торец
+  // не должен тереть по фасаду и мешать ему закрываться.
+  const doorClearance = insetDoors ? template.rules.doorInsetGap : 0;
   const zInteriorBack = backThickness > 0 ? -p.depth / 2 + backThickness : -p.depth / 2;
-  const zInteriorFront = (insetDoors ? p.depth / 2 - p.thickness : p.depth / 2 - (p.doors > 0 && !insetDoors ? template.rules.doorStandoff + p.thickness : 0));
+  const zInteriorFront = (insetDoors
+    ? p.depth / 2 - p.thickness - doorClearance
+    : p.depth / 2 - (p.doors > 0 && !insetDoors ? template.rules.doorStandoff + p.thickness : 0));
   const availableDepth = zInteriorFront - zInteriorBack;
   const shelves = resolveShelves(p, template.rules, shelfCount, availableDepth);
   if (shelves.errors.length) return invalid(shelves.errors);
@@ -533,7 +537,7 @@ export function calculate(project) {
     const span = shelfZone(p, template.rules);
     trace.push({id:'R-012',target:'shelfZone',formula:`от низа ≥ ${template.rules.shelfBottomClearance} мм, от верха ≥ ${template.rules.shelfTopClearance} мм`,inputs:{H:p.height,C:p.floorGap,T:p.thickness,N:shelfCount},result:`зона ${Math.round(span.start)}…${Math.round(span.end)} мм`,explanation:`Правило ограничивает зону установки полок: не ближе ${template.rules.shelfBottomClearance} мм к низу корпуса и ${template.rules.shelfTopClearance} мм к низу столешницы для удобства доступа с инструментом. Само правило для столов, тут просто для наглядности. Высота каждой полки задаётся отдельно; если она не указана, полки распределяются внутри зоны равномерно.`});
     const depthReason = backThickness > 0 ? ` − задняя стенка ${backThickness} мм` : '';
-    const doorReason = insetDoors ? ` − вкладная дверь ${p.thickness} мм` : '';
+    const doorReason = insetDoors ? ` − вкладная дверь ${p.thickness} мм и зазор ${template.rules.doorInsetGap} мм до её задней плоскости` : '';
     const modes = shelfDepths.map((_, i) => shelfDepthModeAt(p, i));
     const uniform = new Set(shelfDepths).size === 1;
     trace.push({id:'R-017',target:'shelfDepth',formula:uniform && modes[0] === 'custom' ? 'по вводу оператора' : uniform ? `доступная глубина × ${template.rules.shelfDepthFractions?.[modes[0]] ?? 1}` : 'своя глубина для каждой полки',inputs:{D:p.depth,tb:backThickness,mount:backMount,doors:p.doors,doorMount,modes},result:shelfDepths.map((d, i) => `полка ${i + 1}: ${d} мм`).join(', '),explanation:`Полка не обязана идти на всю глубину: она откладывается от задней плоскости корпуса вперёд на заданную глубину, передний торец остаётся открытым и кромится. Глубина задаётся для каждой полки отдельно —${shelfDepths.map((d, i) => ` полка ${i + 1}: ${d} мм (${SHELF_DEPTH_MODES[modes[i]].name.toLowerCase()})`).join(';')}. Доступная глубина ${Math.round(availableDepth)} мм = глубина изделия ${p.depth} мм${depthReason}${doorReason}.`});
