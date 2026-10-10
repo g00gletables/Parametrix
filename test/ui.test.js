@@ -43,50 +43,57 @@ async function waitFor(predicate, limit = 2000) {
 
 await test('UI-01: приложение поднимается и рисует спецификацию с чекбоксами по сторонам', async () => {
   assert.equal($('#status').textContent, '✓ Расчёт корректен');
-  assert.equal(window.document.querySelectorAll('#parts tr').length, 4);
-  for (const name of ['Боковина левая', 'Боковина правая', 'Верх', 'Дно']) {
+  assert.equal(window.document.querySelectorAll('#parts tr').length, 5);
+  for (const name of ['Боковина левая', 'Боковина правая', 'Столешница', 'Дно', 'Цоколь']) {
     assert.equal(rowOf(name).querySelectorAll('input[data-edge-side]').length, 4, name);
   }
-  for (const side of ['top', 'bottom', 'front', 'back']) assert.equal(boxOf('Боковина левая', side).checked, true, side);
-  for (const side of ['left', 'right']) assert.equal(boxOf('Верх', side).checked, false, side);
-  assert.equal(sizeOf('Боковина левая'), '680 × 446');
+  // Столешница лежит поверх всего изделия, её толщина по высоте — значит торцы это
+  // left/right/front/back, и все они видны.
+  for (const side of ['left', 'right', 'front', 'back']) assert.equal(boxOf('Столешница', side).checked, true, side);
+  // У боковины верх закрыт столешницей, поэтому галочки там нет.
+  assert.equal(boxOf('Боковина левая', 'top').checked, false, 'top');
+  for (const side of ['bottom', 'front', 'back']) assert.equal(boxOf('Боковина левая', side).checked, true, side);
+  for (const side of ['left', 'right']) assert.equal(boxOf('Дно', side).checked, false, side);
+  assert.equal(sizeOf('Боковина левая'), '666 × 446');
+  assert.equal(sizeOf('Цоколь'), '696 × 346', 'цоколь утоплен на 50 мм с каждой стороны');
   assert.ok(await waitFor(() => /3D недоступна/.test($('#modelStatus').textContent)),
     'без WebGL включается запасной путь, а не падение');
 });
 
 await test('UI-02: снятие чекбокса пересчитывает всё сразу, без кнопки «Пересчитать»', () => {
   toggle('Боковина левая', 'bottom', false);
-  assert.equal(sizeOf('Боковина левая'), '682 × 446', 'размер вырос на толщину снятой кромки');
+  assert.equal(sizeOf('Боковина левая'), '668 × 446', 'размер вырос на толщину снятой кромки');
   assert.equal(rowOf('Боковина левая').className, 'has-override');
   assert.equal(rowOf('Боковина левая').querySelector('[data-edge-reset]') !== null, true, 'появился сброс');
-  assert.equal(sizeOf('Боковина правая'), '680 × 446', 'соседняя деталь не задета');
+  assert.equal(sizeOf('Боковина правая'), '666 × 446', 'соседняя деталь не задета');
   assert.match($('#trace').textContent, /R-011|вручную|Вручную/i);
   assert.equal($('#status').textContent, '✓ Расчёт корректен');
   assert.match($('#modelStatus').textContent, /3D недоступна/, 'предупреждение о 3D переживает пересчёт');
 });
 
 await test('UI-03: добавление чекбокса на закрытый торец уменьшает деталь', () => {
-  assert.equal(sizeOf('Верх'), '768 × 446');
-  toggle('Верх', 'left', true);
-  toggle('Верх', 'right', true);
-  assert.equal(sizeOf('Верх'), '764 × 446');
-  assert.equal(boxOf('Верх', 'left').checked, true, 'состояние после перерисовки берётся из модели');
+  assert.equal(sizeOf('Дно'), '768 × 446');
+  toggle('Дно', 'left', true);
+  toggle('Дно', 'right', true);
+  assert.equal(sizeOf('Дно'), '764 × 446');
+  assert.equal(boxOf('Дно', 'left').checked, true, 'состояние после перерисовки берётся из модели');
 });
 
 await test('UI-04: ручная правка переживает пересчёт по другим параметрам', () => {
   const width = window.document.querySelector('[data-param="width"]');
   width.value = '900';
   width.dispatchEvent(new window.Event('input', { bubbles: true }));
-  assert.equal(sizeOf('Верх'), '864 × 446', '900 − 2·16 − 2·2 мм кромки');
-  assert.equal(boxOf('Верх', 'left').checked, true, 'выбор оператора не стёрт');
+  assert.equal(sizeOf('Дно'), '864 × 446', '900 − 2·16 − 2·2 мм кромки');
+  assert.equal(sizeOf('Столешница'), '896 × 446', 'столешница идёт по наружному габариту');
+  assert.equal(boxOf('Дно', 'left').checked, true, 'выбор оператора не стёрт');
   assert.equal(boxOf('Боковина левая', 'bottom').checked, false, 'снятая кромка осталась снятой');
 });
 
 await test('UI-05: сброс возвращает значения, рассчитанные по правилу', () => {
-  rowOf('Верх').querySelector('[data-edge-reset]').dispatchEvent(new window.Event('click', { bubbles: true }));
-  assert.equal(sizeOf('Верх'), '868 × 446');
-  assert.equal(boxOf('Верх', 'left').checked, false);
-  assert.equal(rowOf('Верх').className, '', 'подсветка правок снята');
+  rowOf('Дно').querySelector('[data-edge-reset]').dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal(sizeOf('Дно'), '868 × 446');
+  assert.equal(boxOf('Дно', 'left').checked, false);
+  assert.equal(rowOf('Дно').className, '', 'подсветка правок снята');
   assert.equal(boxOf('Боковина левая', 'bottom').checked, false, 'сброс одной детали не трогает другую');
 });
 
@@ -96,13 +103,13 @@ await test('UI-06: переключатель «Кромка в 3D» не мен
   toggle3d.checked = false;
   toggle3d.dispatchEvent(new window.Event('change', { bubbles: true }));
   assert.equal($('#parts').innerHTML, before, 'спецификация не должна меняться от видимости в 3D');
-  assert.equal(sizeOf('Боковина левая'), '682 × 446');
+  assert.equal(sizeOf('Боковина левая'), '668 × 446');
 });
 
 await test('UI-07: спецификация и CSV отражают ручные правки', () => {
   const project = { ...engine.DEFAULT_PROJECT, edgeOverrides: { 'side-left': { bottom: false } } };
-  const row = engine.exportCsv(engine.calculate(project)).split('\r\n')[1];
-  assert.match(row, /"682";"446";"16";"ЛДСП";"top, front, back"/);
+  const row = engine.exportCsv(engine.calculate(project)).split('\r\n')[2];
+  assert.match(row, /"668";"446";"16";"ЛДСП";"front, back"/);
 });
 
 await test('UI-08: количество полок применяется сразу', () => {
@@ -112,6 +119,8 @@ await test('UI-08: количество полок применяется сра
   select.dispatchEvent(new window.Event('change', { bubbles: true }));
   assert.equal(rowOf('Полка').cells[1].textContent, '3');
   assert.equal(sizeOf('Полка'), '868 × 446', 'ширина в этом сценарии уже 900 мм');
+  assert.equal(window.document.querySelectorAll('#shelfHeights [data-shelf-index]').length, 3,
+    'на каждую полку появилось своё поле высоты');
 });
 
 await test('UI-09: задняя стенка появляется в спецификации и снимает кромку с задних торцов', () => {
@@ -119,11 +128,57 @@ await test('UI-09: задняя стенка появляется в специ�
   select.value = 'hardboard';
   select.dispatchEvent(new window.Event('change', { bubbles: true }));
   assert.equal(rowOf('Задняя стенка (оргалит)').cells[4].textContent, 'Оргалит');
-  assert.equal(sizeOf('Задняя стенка (оргалит)'), '896 × 680');
+  assert.equal(sizeOf('Задняя стенка (оргалит)'), '896 × 664');
   const backBox = boxOf('Боковина левая', 'back');
   assert.equal(backBox.checked, false, 'задний торец закрыт стенкой — кромка снята автоматически');
   assert.equal(backBox.disabled, false, 'оператор по-прежнему может вернуть её вручную');
-  assert.equal(sizeOf('Верх'), '868 × 443');
+  assert.equal(sizeOf('Столешница'), '896 × 446', 'в нахлёсте корпус сохраняет полную глубину');
+  assert.equal(sizeOf('Полка'), '868 × 448', 'полка доходит до стенки и кромится только спереди');
+  assert.equal($('#backMountRow').hidden, false, 'появился выбор способа установки');
+});
+
+await test('UI-11: высота каждой полки задаётся отдельно и применяется сразу', () => {
+  const first = window.document.querySelector('#shelfHeights [data-shelf-index="0"]');
+  const before = first.value;
+  first.value = '200';
+  first.dispatchEvent(new window.Event('input', { bubbles: true }));
+  assert.notEqual(before, '200', 'исходное значение было другим');
+  assert.equal($('#status').textContent, '✓ Расчёт корректен');
+  const shelf = window.document.querySelector('[data-shelf-index="0"]');
+  assert.equal(shelf.value, '200', 'значение осталось в поле после перерисовки');
+  assert.equal(shelf.classList.contains('auto'), false, 'поле больше не помечено как автоматическое');
+});
+
+await test('UI-12: высота полки вне зоны отклоняется правилом, а не молча правится', () => {
+  const first = window.document.querySelector('#shelfHeights [data-shelf-index="0"]');
+  first.value = '40';
+  first.dispatchEvent(new window.Event('input', { bubbles: true }));
+  assert.ok($('#status').textContent.startsWith('✕'), 'расчёт помечен как ошибочный');
+  const bad = engine.calculate({ ...engine.DEFAULT_PROJECT, parameters: { ...engine.DEFAULT_PROJECT.parameters, width: 900, shelfCount: 3, shelfHeights: [40] } });
+  assert.equal(bad.valid, false);
+  assert.ok(bad.warnings.some(w => w.code === 'SHELF_TOO_LOW'), bad.warnings.map(w => w.code).join(','));
+  first.value = '200';
+  first.dispatchEvent(new window.Event('input', { bubbles: true }));
+  assert.equal($('#status').textContent, '✓ Расчёт корректен');
+});
+
+await test('UI-13: свесы столешницы задаются отдельно по бокам и спереди', () => {
+  const side = window.document.querySelector('[data-param="topOverhangSide"]');
+  const front = window.document.querySelector('[data-param="topOverhangFront"]');
+  side.value = '20';
+  side.dispatchEvent(new window.Event('input', { bubbles: true }));
+  front.value = '30';
+  front.dispatchEvent(new window.Event('input', { bubbles: true }));
+  assert.equal(sizeOf('Столешница'), '936 × 476', '900 + 2·20 и 450 + 30, минус 2·2 мм кромки');
+});
+
+await test('UI-14: установка стенки внутрь корпуса укорачивает полку', () => {
+  const mount = window.document.querySelector('[data-param="backPanelMount"]');
+  mount.value = 'inset';
+  mount.dispatchEvent(new window.Event('change', { bubbles: true }));
+  assert.equal(sizeOf('Полка'), '868 × 443', 'полка упирается в стенку: 450 − 5 − 2 мм кромки спереди');
+  assert.equal(sizeOf('Столешница'), '936 × 476', 'свесы от способа установки стенки не зависят');
+  assert.equal(boxOf('Боковина левая', 'back').checked, true, 'задний торец боковины снова открыт');
 });
 
 await test('UI-10: строковые значения select не превращаются в NaN', async () => {

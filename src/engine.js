@@ -4,7 +4,7 @@ const RULES_VERSION = '0.5.0';
 export const PRODUCT_TEMPLATES = {
   'cabinet-base': {
     id: 'cabinet-base', name: 'Тумбочка', status: 'ready',
-    rules: { floorGap: 16, floorGapRule: 'R-001', doorGap: 2, doorGapBetween: 2, doorStandoff: 2, edgeThickness: 2, removableShelfGap: 2, shelfTopClearance: 150, shelfBottomClearance: 100, maxShelves: 3 }
+    rules: { floorGap: 16, floorGapRule: 'R-001', doorGap: 2, doorGapBetween: 2, doorStandoff: 2, edgeThickness: 2, removableShelfGap: 2, shelfTopClearance: 150, shelfBottomClearance: 100, maxShelves: 3, plinthRecess: 50 }
   },
   reception: { id: 'reception', name: 'Стойка ресепшен', status: 'stub' },
   doors: { id: 'doors', name: 'Двери', status: 'stub' },
@@ -17,6 +17,13 @@ export const BACK_PANELS = {
   body: { id: 'body', name: 'Задняя стенка', material: 'ЛДСП', thickness: 'body' },
   hardboard: { id: 'hardboard', name: 'Задняя стенка (оргалит)', material: 'Оргалит', thickness: 5 }
 };
+// «overlay» — стенка снаружи задней плоскости: корпус и полки сохраняют полную глубину,
+// а общая глубина изделия растёт на её толщину. «inset» — стенка внутри, зажата между боковинами,
+// дном и столешницей: габарит не меняется, но полка упирается в неё и укорачивается.
+export const BACK_MOUNTS = {
+  overlay: { id: 'overlay', name: 'В нахлёст (сзади)' },
+  inset: { id: 'inset', name: 'Внутрь корпуса' }
+};
 export const MAX_SHELVES = 3;
 
 export const DEFAULT_PROJECT = {
@@ -25,7 +32,9 @@ export const DEFAULT_PROJECT = {
   parameters: {
     width: 800, height: 700, depth: 450, thickness: 16,
     floorGap: PRODUCT_TEMPLATES['cabinet-base'].rules.floorGap,
-    doors: 0, shelfCount: 0, shelfRemovable: false, backPanel: 'none',
+    doors: 0, shelfCount: 0, shelfRemovable: false, shelfHeights: [],
+    backPanel: 'none', backPanelMount: 'overlay',
+    topOverhangSide: 0, topOverhangFront: 0,
     edgeThickness: PRODUCT_TEMPLATES['cabinet-base'].rules.edgeThickness
   },
   edgeOverrides: {}
@@ -51,6 +60,12 @@ export function validateInput(parameters) {
   const shelfCount = normalizeShelfCount(parameters);
   if (!Number.isInteger(shelfCount) || shelfCount < 0 || shelfCount > MAX_SHELVES) errors.push({ level:'error', code:'INVALID_SHELF_COUNT', parameter:'shelfCount', message:`Количество полок должно быть целым от 0 до ${MAX_SHELVES}.` });
   if (!BACK_PANELS[parameters.backPanel ?? 'none']) errors.push({ level:'error', code:'INVALID_BACK_PANEL', parameter:'backPanel', message:'Неизвестный вариант задней стенки.' });
+  if (!BACK_MOUNTS[parameters.backPanelMount ?? 'overlay']) errors.push({ level:'error', code:'INVALID_BACK_MOUNT', parameter:'backPanelMount', message:'Неизвестный способ установки задней стенки.' });
+  for (const key of ['topOverhangSide', 'topOverhangFront']) {
+    if (!Number.isFinite(parameters[key]) || parameters[key] < 0) errors.push({ level:'error', code:'INVALID_OVERHANG', parameter:key, message:'Свес столешницы не может быть отрицательным.' });
+  }
+
+
   if (Number.isFinite(parameters.width) && Number.isFinite(parameters.thickness) && parameters.width - 2*parameters.thickness <= 0) errors.push({ level:'error', code:'INNER_WIDTH_NOT_POSITIVE', parameter:'width', message:`Внутренняя ширина должна быть больше нуля: при ширине ${parameters.width} мм две боковины по ${parameters.thickness} мм не оставляют места для верха и дна.` });
   if (Number.isFinite(parameters.width) && Number.isFinite(parameters.thickness) && parameters.width - 2*parameters.thickness > 0 && parameters.thickness >= parameters.width / 4) warnings.push({ level:'warning', code:'THICKNESS_LARGE', parameter:'thickness', message:'Толщина материала занимает значительную часть ширины.' });
   return { errors, warnings };
@@ -80,49 +95,68 @@ function instance(id, partId, name, min, max, materialThickness, extra = {}) {
 }
 
 function buildInstances(p, template, g) {
-  const halfW = p.width / 2, halfD = p.depth / 2, T = p.thickness, C = p.floorGap, H = p.height;
+  const halfW = p.width / 2, halfD = p.depth / 2, T = p.thickness, C = p.floorGap;
+  const carcassTop = g.carcassTop;
   const innerHalf = g.innerWidth / 2;
   const back = g.backThickness;
-  // Задняя стенка занимает свою толщину сзади, корпусные детали до неё не доходят.
-  const zBack = -halfD + back;
-  const list = [
-    instance('side-left-1', 'side-left', 'Боковина левая', [-halfW, C, zBack], [-halfW + T, C + g.bodyHeight, halfD], T),
-    instance('side-right-1', 'side-right', 'Боковина правая', [halfW - T, C, zBack], [halfW, C + g.bodyHeight, halfD], T),
-    instance('top-1', 'top', 'Верх', [-innerHalf, H - T, zBack], [innerHalf, H, halfD], T),
-    instance('bottom-1', 'bottom', 'Дно', [-innerHalf, C, zBack], [innerHalf, C + T, halfD], T)
-  ];
-  if (back > 0) {
-    list.push(instance('back-1', 'back', g.backName, [-halfW, C, -halfD], [halfW, H, zBack], back, { material: g.backMaterial }));
+  const inset = g.backMount === 'inset';
+  // «В нахлёст» — стенка накладывается на заднюю плоскость снаружи, корпус сохраняет полную глубину.
+  // «Внутрь» — стенка между боковинами, дном и столешницей, поэтому полка упирается в неё и короче на tb.
+  const zShelf = inset && back > 0 ? -halfD + back : -halfD;
+  const list = [];
+
+  // Цоколь утоплен на recess со всех сторон — получается выемка, за которую удобно браться.
+  // По высоте он равен зазору от пола, а не толщине материала: изделие должно стоять на нужной высоте.
+  const recess = g.plinthRecess;
+  if (C > 0 && halfW - recess > 0 && halfD - recess > 0) {
+    list.push(instance('plinth-1', 'plinth', 'Цоколь',
+      [-(halfW - recess), 0, -(halfD - recess)], [halfW - recess, C, halfD - recess], C, { material: 'ЛДСП' }));
   }
+
+  list.push(instance('side-left-1', 'side-left', 'Боковина левая', [-halfW, C, -halfD], [-halfW + T, carcassTop, halfD], T));
+  list.push(instance('side-right-1', 'side-right', 'Боковина правая', [halfW - T, C, -halfD], [halfW, carcassTop, halfD], T));
+  list.push(instance('bottom-1', 'bottom', 'Дно', [-innerHalf, C, -halfD], [innerHalf, C + T, halfD], T));
+
+  // Столешница лежит поверх корпуса и фасадов, поэтому свесы не ограничены габаритом корпуса.
+  list.push(instance('top-1', 'top', 'Столешница',
+    [-(halfW + g.topOverhangSide), carcassTop, -halfD],
+    [halfW + g.topOverhangSide, carcassTop + T, halfD + g.topOverhangFront], T));
+
+  if (back > 0) {
+    list.push(inset
+      ? instance('back-1', 'back', g.backName, [-innerHalf, C + T, -halfD], [innerHalf, carcassTop, -halfD + back], back, { material: g.backMaterial })
+      : instance('back-1', 'back', g.backName, [-halfW, C, -halfD - back], [halfW, carcassTop, -halfD], back, { material: g.backMaterial }));
+  }
+
   const gap = p.shelfRemovable ? template.rules.removableShelfGap : 0;
-  g.shelfYs.forEach((centre, index) => {
+  g.shelfCentres.forEach((centre, index) => {
     const y0 = centre - T / 2;
     list.push(instance(`shelf-${index + 1}`, 'shelf', p.shelfRemovable ? 'Полка съёмная' : 'Полка',
-      [-innerHalf + gap, y0, zBack], [innerHalf - gap, y0 + T, halfD], T,
+      [-innerHalf + gap, y0, zShelf], [innerHalf - gap, y0 + T, halfD], T,
       { shelfRemovable: p.shelfRemovable, occurrence: index + 1 }));
   });
+
   if (p.doors > 0) {
-    // Фасад накладной: размер считается от наружной ширины изделия, а не от проёма между боковинами.
-    const gap = template.rules.doorGap;
+    const doorGap = template.rules.doorGap;
     const between = template.rules.doorGapBetween;
-    const standoff = template.rules.doorStandoff;
-    const doorHeight = g.bodyHeight - 2 * gap;
-    const doorWidth = (p.width - 2 * gap - (p.doors - 1) * between) / p.doors;
-    const z0 = halfD + standoff;
+    const doorHeight = g.bodyHeight - 2 * doorGap;
+    const doorWidth = (p.width - 2 * doorGap - (p.doors - 1) * between) / p.doors;
+    const z0 = halfD + template.rules.doorStandoff;
     for (let i = 0; i < p.doors; i++) {
-      const x0 = -halfW + gap + i * (doorWidth + between);
+      const x0 = -halfW + doorGap + i * (doorWidth + between);
       list.push(instance(`door-${i + 1}`, 'door', 'Дверь',
-        [x0, C + gap, z0], [x0 + doorWidth, C + gap + doorHeight, z0 + T], T, { occurrence: i + 1 }));
+        [x0, C + doorGap, z0], [x0 + doorWidth, C + doorGap + doorHeight, z0 + T], T, { occurrence: i + 1 }));
     }
   }
   return list;
 }
 
-// Полки распределяются равномерно внутри зоны, ограниченной сверху и снизу (R-012).
+// R-012: зона полок — между правилом «от низа» и низом столешницы минус правило «от верха».
 export function shelfZone(parameters, rules) {
+  const carcassTop = parameters.height - parameters.thickness;
   return {
     start: parameters.floorGap + rules.shelfBottomClearance + parameters.thickness / 2,
-    end: parameters.height - rules.shelfTopClearance - parameters.thickness / 2
+    end: carcassTop - rules.shelfTopClearance - parameters.thickness / 2
   };
 }
 
@@ -131,6 +165,48 @@ export function shelfPositions(parameters, rules, count) {
   const span = zone.end - zone.start;
   if (count <= 0 || !(span > 0)) return [];
   return Array.from({ length: count }, (_, i) => zone.start + span * (i + 0.5) / count);
+}
+
+// Высота полки задаётся оператором как расстояние от пола до верха полки.
+// Что не задано — распределяется равномерно. Возвращает центры полок и ошибки правил.
+export function resolveShelves(parameters, rules, count) {
+  const zone = shelfZone(parameters, rules);
+  const span = zone.end - zone.start;
+  const T = parameters.thickness;
+  const given = Array.isArray(parameters.shelfHeights) ? parameters.shelfHeights : [];
+  const errors = [];
+  if (count > 0 && !(span > 0)) {
+    errors.push({ level: 'error', code: 'SHELVES_DO_NOT_FIT', parameter: 'shelfCount',
+      message: `Полки не помещаются: между правилом «${rules.shelfBottomClearance} мм от низа» и «${rules.shelfTopClearance} мм от верха» нет места.` });
+    return { centres: [], errors };
+  }
+  const centres = [];
+  for (let i = 0; i < count; i++) {
+    const value = given[i];
+    if (Number.isFinite(value)) {
+      const centre = value - T / 2;
+      if (centre - T / 2 < parameters.floorGap + rules.shelfBottomClearance - EPS) {
+        errors.push({ level: 'error', code: 'SHELF_TOO_LOW', parameter: 'shelfHeights',
+          message: `Полка ${i + 1}: высота ${value} мм нарушает правило — от низа корпуса должно оставаться не меньше ${rules.shelfBottomClearance} мм.` });
+      }
+      if (centre + T / 2 > zone.end + T / 2 + EPS) {
+        errors.push({ level: 'error', code: 'SHELF_TOO_HIGH', parameter: 'shelfHeights',
+          message: `Полка ${i + 1}: высота ${value} мм нарушает правило — до низа столешницы должно оставаться не меньше ${rules.shelfTopClearance} мм.` });
+      }
+      centres.push(centre);
+    } else {
+      centres.push(Math.round(zone.start + span * (i + 0.5) / count));
+    }
+  }
+  const sorted = [...centres].sort((a, b) => a - b);
+  for (let i = 1; i < sorted.length; i++) {
+    if (sorted[i] - sorted[i - 1] < T - EPS) {
+      errors.push({ level: 'error', code: 'SHELVES_OVERLAP', parameter: 'shelfHeights',
+        message: `Полки пересекаются: между соседними полками должно быть не меньше ${T} мм.` });
+      break;
+    }
+  }
+  return { centres: sorted, errors };
 }
 
 const ASSEMBLY_COORDINATES = {
@@ -271,36 +347,40 @@ export function calculate(project) {
   const validation = validateInput(p);
   if (validation.errors.length) return { valid:false, schemaVersion:SCHEMA_VERSION, rulesVersion:RULES_VERSION, template:template.id, templateName:template.name, parts:[], assembly:emptyAssembly(), warnings:[...validation.errors,...validation.warnings], trace:[] };
 
-  const bodyHeight = p.height - p.floorGap;
+  const carcassTop = p.height - p.thickness;   // столешница лежит сверху, поэтому корпус ниже на свою толщину
+  const bodyHeight = carcassTop - p.floorGap;
   const innerWidth = p.width - 2*p.thickness;
   const back = BACK_PANELS[p.backPanel ?? 'none'];
   const backThickness = back.thickness === 'body' ? p.thickness : back.thickness;
+  const backMount = BACK_MOUNTS[p.backPanelMount ?? 'overlay'].id;
   const shelfCount = normalizeShelfCount(p);
-  if (backThickness >= p.depth) {
-    validation.errors.push({level:'error',code:'BACK_PANEL_TOO_THICK',parameter:'backPanel',message:`Задняя стенка ${backThickness} мм не помещается в глубину ${p.depth} мм.`});
-    return {valid:false,schemaVersion:SCHEMA_VERSION,rulesVersion:RULES_VERSION,template:template.id,templateName:template.name,parts:[],assembly:emptyAssembly(),warnings:[...validation.errors,...validation.warnings],trace:[]};
+  const invalid = (extra = []) => ({valid:false,schemaVersion:SCHEMA_VERSION,rulesVersion:RULES_VERSION,template:template.id,templateName:template.name,parts:[],assembly:emptyAssembly(),warnings:[...validation.errors,...extra,...validation.warnings],trace:[]});
+
+  if (backThickness >= p.depth && backMount === 'inset') {
+    return invalid([{level:'error',code:'BACK_PANEL_TOO_THICK',parameter:'backPanel',message:`Задняя стенка ${backThickness} мм не помещается в глубину ${p.depth} мм при установке внутрь.`}]);
   }
-  const shelfYs = shelfPositions(p, template.rules, shelfCount);
-  if (shelfCount > 0) {
-    const span = shelfZone(p, template.rules);
-    if (!(span.end - span.start > 0) || span.end - span.start < shelfCount * p.thickness) {
-      validation.errors.push({level:'error',code:'SHELVES_DO_NOT_FIT',parameter:'shelfCount',message:`Полки не помещаются: при высоте ${p.height} мм между правилом «${template.rules.shelfBottomClearance} мм от низа» и «${template.rules.shelfTopClearance} мм от верха» остаётся меньше ${shelfCount * p.thickness} мм.`});
-      return {valid:false,schemaVersion:SCHEMA_VERSION,rulesVersion:RULES_VERSION,template:template.id,templateName:template.name,parts:[],assembly:emptyAssembly(),warnings:[...validation.errors,...validation.warnings],trace:[]};
-    }
+  if (backThickness > 0 && backMount === 'inset' && carcassTop - (p.floorGap + 2*p.thickness) <= 0) {
+    return invalid([{level:'error',code:'BACK_PANEL_DOES_NOT_FIT',parameter:'backPanelMount',message:'Для установки внутрь корпуса не хватает высоты между дном и столешницей.'}]);
   }
+  // recess — максимум, а не жёсткое требование: в узком изделии он уменьшается сам.
+  const plinthRecess = Math.max(0, Math.min(template.rules.plinthRecess, Math.min(p.width, p.depth) / 2 - p.thickness));
+  const shelves = resolveShelves(p, template.rules, shelfCount);
+  if (shelves.errors.length) return invalid(shelves.errors);
+
   const trace = [
     {id:'R-001',target:'floorGap',formula:'из правил шаблона',inputs:{},result:p.floorGap,explanation:`Зазор снизу ${p.floorGap} мм задан правилом шаблона «${template.name}». Пользователь его не вводит.`},
-    {id:'R-002',target:'bodyHeight',formula:'H − C',inputs:{H:p.height,C:p.floorGap},result:bodyHeight,explanation:`${bodyHeight} мм = общая высота ${p.height} мм − нижний зазор ${p.floorGap} мм.`},
-    {id:'R-003',target:'innerWidth',formula:'W − 2T',inputs:{W:p.width,T:p.thickness},result:innerWidth,explanation:`${innerWidth} мм = внешняя ширина ${p.width} мм − левая и правая боковины по ${p.thickness} мм.`}
+    {id:'R-002',target:'bodyHeight',formula:'H − T − C',inputs:{H:p.height,T:p.thickness,C:p.floorGap},result:bodyHeight,explanation:`${bodyHeight} мм = общая высота ${p.height} мм − столешница ${p.thickness} мм − зазор от пола ${p.floorGap} мм. Это высота корпуса между полом и низом столешницы.`},
+    {id:'R-003',target:'innerWidth',formula:'W − 2T',inputs:{W:p.width,T:p.thickness},result:innerWidth,explanation:`${innerWidth} мм = внешняя ширина ${p.width} мм − левая и правая боковины по ${p.thickness} мм.`},
+    {id:'R-014',target:'countertop',formula:'W + 2·свес; D + свес спереди',inputs:{W:p.width,D:p.depth,side:p.topOverhangSide,front:p.topOverhangFront},result:`${p.width + 2*p.topOverhangSide} × ${p.depth + p.topOverhangFront}`,explanation:`Тумбочка — это мини-столешница: она всегда лежит поверх боковин, дна и фасадов и закрывает их сверху. Свес по бокам ${p.topOverhangSide} мм и спереди ${p.topOverhangFront} мм, сзади вровень. Задняя стенка при этом остаётся под столешницей и закрывает только стенки по высоте.`},
+    {id:'R-015',target:'plinth',formula:`габарит − 2·${plinthRecess} мм, высота = зазору от пола`,inputs:{W:p.width,D:p.depth,C:p.floorGap},result:`${p.width - 2*plinthRecess} × ${p.depth - 2*plinthRecess} × ${p.floorGap}`,explanation:`Цоколь закрывает зазор от пола и утоплен на ${plinthRecess} мм с каждой стороны, поэтому по периметру получается выемка, за которую изделие удобно брать. По высоте он равен зазору ${p.floorGap} мм, а не толщине материала — иначе изделие встало бы выше заданного.`}
   ];
 
-  const instances = buildInstances(p, template, { bodyHeight, innerWidth, backThickness, backName: back.name, backMaterial: back.material, shelfYs });
+  const instances = buildInstances(p, template, { bodyHeight, innerWidth, carcassTop, backThickness, backMount, backName: back.name, backMaterial: back.material, plinthRecess, topOverhangSide: p.topOverhangSide, topOverhangFront: p.topOverhangFront, shelfCentres: shelves.centres });
   const invalidExtent = instances.filter(i => AXES.some(a => !(i.max[a] - i.min[a] > 0)));
   if (invalidExtent.length) {
     const first = invalidExtent[0];
     const code = first.partId === 'door' ? 'DOORS_DO_NOT_FIT' : first.partId === 'shelf' ? 'SHELF_DOES_NOT_FIT' : 'PART_DOES_NOT_FIT';
-    validation.errors.push({level:'error',code,parameter:first.partId,message:`«${first.name}» не помещается в изделие при заданных размерах.`});
-    return {valid:false,schemaVersion:SCHEMA_VERSION,rulesVersion:RULES_VERSION,template:template.id,templateName:template.name,parts:[],assembly:emptyAssembly(),warnings:[...validation.errors,...validation.warnings],trace};
+    return {valid:false,schemaVersion:SCHEMA_VERSION,rulesVersion:RULES_VERSION,template:template.id,templateName:template.name,parts:[],assembly:emptyAssembly(),warnings:[...validation.errors,{level:'error',code,parameter:first.partId,message:`«${first.name}» не помещается в изделие при заданных размерах.`},...validation.warnings],trace};
   }
 
   const banding = computeBanding(instances, p.edgeThickness);
@@ -308,7 +388,7 @@ export function calculate(project) {
 
   if (shelfCount > 0) {
     const span = shelfZone(p, template.rules);
-    trace.push({id:'R-012',target:'shelfZone',formula:`от низа ≥ ${template.rules.shelfBottomClearance} мм, от верха ≥ ${template.rules.shelfTopClearance} мм`,inputs:{H:p.height,C:p.floorGap,T:p.thickness,N:shelfCount},result:`зона ${Math.round(span.start)}…${Math.round(span.end)} мм`,explanation:`Правило ограничивает зону установки полок: не ближе ${template.rules.shelfBottomClearance} мм к низу корпуса и ${template.rules.shelfTopClearance} мм к верху. ${shelfCount > 1 ? `${shelfCount} полки распределены внутри зоны равномерно.` : 'Полка ставится в середине зоны.'}`});
+    trace.push({id:'R-012',target:'shelfZone',formula:`от низа ≥ ${template.rules.shelfBottomClearance} мм, от верха ≥ ${template.rules.shelfTopClearance} мм`,inputs:{H:p.height,C:p.floorGap,T:p.thickness,N:shelfCount},result:`зона ${Math.round(span.start)}…${Math.round(span.end)} мм`,explanation:`Правило ограничивает зону установки полок: не ближе ${template.rules.shelfBottomClearance} мм к низу корпуса и ${template.rules.shelfTopClearance} мм к низу столешницы. Высота каждой полки задаётся отдельно; если она не указана, полки распределяются внутри зоны равномерно.`});
     if (p.shelfRemovable) {
       const gap = template.rules.removableShelfGap;
       trace.push({id:'R-008',target:'removableShelf',formula:'проём − 2G, затем − 2E по открытым торцам',inputs:{W:p.width,T:p.thickness,G:gap,D:p.depth,E:p.edgeThickness},result:`зазор ${gap} мм`,explanation:`Съёмная полка не прикасается к корпусу: технологический зазор ${gap} мм остаётся и по бокам, и спереди, и сзади, поэтому все четыре торца открыты и получают кромку.`});
@@ -328,13 +408,16 @@ export function calculate(project) {
   }
 
   if (backThickness > 0) {
-    trace.push({id:'R-013',target:'backPanel',formula:`D − ${backThickness} мм на стенку`,inputs:{D:p.depth,tb:backThickness},result:`${back.material} ${backThickness} мм`,explanation:`Задняя стенка из материала «${back.material}» толщиной ${backThickness} мм занимает заднюю часть глубины, поэтому корпусные детали укорочены до ${p.depth - backThickness} мм. Она закрывает задние торцы боковин, верха, дна и полок — по правилу R-007 кромка там больше не назначается.`});
+    trace.push({id:'R-013',target:'backPanel',formula:backMount === 'inset' ? 'внутрь, между боковинами, дном и столешницей' : `D − ${backThickness} мм на стенку`,inputs:{D:p.depth,tb:backThickness,mount:backMount},result:`${back.material} ${backThickness} мм, ${BACK_MOUNTS[backMount].name.toLowerCase()}`,explanation:backMount === 'inset'
+      ? `Задняя стенка «${back.material}» ${backThickness} мм ставится внутрь корпуса: она зажата между боковинами, дном и столешницей, поэтому боковины и дно сохраняют полную глубину ${p.depth} мм, а полка упирается в стенку и получается глубиной ${p.depth - backThickness} мм. Все четыре торца стенки закрыты сопрягаемыми деталями — кромка ей не нужна.`
+      : `Задняя стенка «${back.material}» ${backThickness} мм накладывается на заднюю плоскость корпуса снаружи, поэтому корпус и полки сохраняют полную глубину ${p.depth} мм, а общая глубина изделия увеличивается до ${p.depth + backThickness} мм. Стенка закрывает задние торцы боковин, дна и полок — по правилу R-007 кромка там не назначается. Сверху её закрывает столешница.`});
   }
 
   const partMeta = {
     'side-left': { name:'Боковина левая', trace:['R-002','R-007','R-010'], extra:{ assembly:'боковина задаёт внешний габарит по ширине' } },
     'side-right': { name:'Боковина правая', trace:['R-002','R-007','R-010'], extra:{ assembly:'боковина задаёт внешний габарит по ширине' } },
-    'top': { name:'Верх', trace:['R-003','R-007','R-010'], extra:{ assembly:'верх лежит между боковинами' } },
+    'top': { name:'Столешница', trace:['R-014','R-007','R-010'], extra:{ assembly:'столешница лежит поверх корпуса и фасадов' } },
+    'plinth': { name:'Цоколь', trace:['R-015','R-007','R-010'], extra:{ assembly:'цоколь утоплен, образует выемку по периметру' } },
     'bottom': { name:'Дно', trace:['R-003','R-007','R-010'], extra:{ assembly:'дно лежит между боковинами' } },
     'shelf': { name: p.shelfRemovable ? 'Полка съёмная' : 'Полка', trace:['R-003', p.shelfRemovable ? 'R-008' : 'R-004','R-007','R-010'], extra:{ shelfRemovable: p.shelfRemovable, shelfGap: p.shelfRemovable ? template.rules.removableShelfGap : 0 } },
     'door': { name:'Дверь', trace:['R-005','R-006','R-007','R-010'], extra:{ doorGap: template.rules.doorGap, doorGapBetween: template.rules.doorGapBetween, doorStandoff: template.rules.doorStandoff } },
@@ -358,7 +441,7 @@ export function calculate(project) {
   trace.push({id:'R-010',target:'cutSize',formula:'габарит детали − E по каждому открытому торцу',inputs:{E:p.edgeThickness},result:'в раскрой',explanation:`Размер в раскрой уменьшается на толщину кромки ${p.edgeThickness} мм по каждому открытому торцу. После кромления деталь занимает ровно тот объём, который отведён ей в сборке, поэтому внешний габарит изделия сохраняется.`});
 
   trace.push({id:'R-009',target:'assembly',formula:'единая система координат, мм',inputs:{W:p.width,H:p.height,D:p.depth,T:p.thickness,C:p.floorGap},result:`${instances.length} экз.`,explanation:`Положение каждой детали задано в общей системе координат: X — ширина, Y — высота, Z — глубина, начало — центр основания на уровне пола. Координаты указывают центр детали. Экземпляров: ${instances.length}.`});
-  return {valid:true,schemaVersion:SCHEMA_VERSION,rulesVersion:RULES_VERSION,template:template.id,templateName:template.name,bounds:{width:p.width,height:p.height,depth:p.depth},bodyHeight,parts,warnings:validation.warnings,trace,rules:{floorGap:p.floorGap,floorGapRule:'R-001',doorGap:template.rules.doorGap,doorGapBetween:template.rules.doorGapBetween,doorStandoff:template.rules.doorStandoff,removableShelfGap:template.rules.removableShelfGap,edgeThickness:p.edgeThickness,shelfTopClearance:template.rules.shelfTopClearance,shelfBottomClearance:template.rules.shelfBottomClearance,shelfCount,backPanel:back.id,backPanelThickness:backThickness},assembly:toAssembly(instances)};
+  return {valid:true,schemaVersion:SCHEMA_VERSION,rulesVersion:RULES_VERSION,template:template.id,templateName:template.name,bounds:{width:p.width,height:p.height,depth:p.depth},bodyHeight,parts,warnings:validation.warnings,trace,overall:{width:Math.max(...instances.map(i=>i.max.x))-Math.min(...instances.map(i=>i.min.x)),height:Math.max(...instances.map(i=>i.max.y))-Math.min(...instances.map(i=>i.min.y)),depth:Math.max(...instances.map(i=>i.max.z))-Math.min(...instances.map(i=>i.min.z))},rules:{floorGap:p.floorGap,floorGapRule:'R-001',doorGap:template.rules.doorGap,doorGapBetween:template.rules.doorGapBetween,doorStandoff:template.rules.doorStandoff,removableShelfGap:template.rules.removableShelfGap,edgeThickness:p.edgeThickness,shelfTopClearance:template.rules.shelfTopClearance,shelfBottomClearance:template.rules.shelfBottomClearance,shelfCount,backPanel:back.id,backPanelMount:backMount,backPanelThickness:backThickness,plinthRecess,topOverhangSide:p.topOverhangSide,topOverhangFront:p.topOverhangFront,carcassTop},assembly:toAssembly(instances)};
 }
 
 export function exportCsv(result) {

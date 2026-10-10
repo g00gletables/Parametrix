@@ -25,6 +25,28 @@ function syncTemplateRule() {
     if (!Number.isFinite(project.parameters.edgeThickness)) project.parameters.edgeThickness = template.rules.edgeThickness;
   }
 }
+// Высоты полок и способ установки стенки зависят от уже выбранных значений.
+function renderDynamicControls() {
+  const count = Number(project.parameters.shelfCount) || 0;
+  const host = $('#shelfHeights');
+  if (!host) return;
+  if (host.children.length !== count) {
+    if ((project.parameters.shelfHeights || []).length !== count) project.parameters.shelfHeights = [];
+    host.innerHTML = Array.from({ length: count }, (_, i) => `<label>Полка ${i + 1}, мм<input type="number" data-shelf-index="${i}" min="1" step="1" placeholder="авто"></label>`).join('');
+  }
+  const placed = (result.assembly?.instances || []).filter(i => i.partId === 'shelf').sort((a, b) => a.position.y - b.position.y);
+  host.querySelectorAll('[data-shelf-index]').forEach(input => {
+    if (document.activeElement === input) return;
+    const index = Number(input.dataset.shelfIndex);
+    const manual = project.parameters.shelfHeights?.[index];
+    const auto = placed[index] ? Math.round(placed[index].position.y + placed[index].size.y / 2) : '';
+    input.value = Number.isFinite(manual) ? manual : auto;
+    input.classList.toggle('auto', !Number.isFinite(manual));
+  });
+  const mountRow = $('#backMountRow');
+  if (mountRow) mountRow.hidden = (project.parameters.backPanel || 'none') === 'none';
+}
+
 function renderResult() {
   const status = $('#status');
   status.textContent = result.stub ? `ℹ ${result.templateName}: шаблон в разработке` : (result.valid ? '✓ Расчёт корректен' : '✕ Требуется исправление');
@@ -43,6 +65,7 @@ function renderResult() {
   $('#ruleVersion').textContent = `Правила ${result.rulesVersion} · схема ${result.schemaVersion}`;
   $('#projectVersion').textContent = `rules ${result.rulesVersion}`;
   renderPartsDrawing(result);
+  renderDynamicControls();
 }
 function recalculate() {
   syncTemplateRule();
@@ -77,6 +100,15 @@ $('#parts').addEventListener('click', e => {
   const button = e.target.closest('[data-edge-reset]');
   if (!button) return;
   delete project.edgeOverrides?.[button.dataset.edgeReset];
+  recalculate();
+});
+$('#shelfHeights').addEventListener('input', e => {
+  const input = e.target.closest('[data-shelf-index]');
+  if (!input) return;
+  project.parameters.shelfHeights ??= [];
+  const value = Number(input.value);
+  if (input.value === '' || !Number.isFinite(value)) delete project.parameters.shelfHeights[Number(input.dataset.shelfIndex)];
+  else project.parameters.shelfHeights[Number(input.dataset.shelfIndex)] = value;
   recalculate();
 });
 $('#recalculate').addEventListener('click', readInputs);
