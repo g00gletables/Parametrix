@@ -521,11 +521,16 @@ await test('UI-28: развёрнутый чертёж детали не обр�
   const strip = host.querySelector('.parts-strip');
   assert.ok(strip, 'остальные карточки собраны в отдельную ленту');
   assert.equal(strip.querySelectorAll('[data-part-id]').length, total - 1, 'остальные детали никуда не делись');
+  // Размеры детали подписаны на самом чертеже, поэтому в карточке их не дублируем.
+  assert.equal(host.querySelector('.part-size'), null, 'размеры в карточке свёрнуты');
   // Лента — это та же сетка, что и при объёмной визуализации: карточки не обрезаны, а прокручиваются.
   const css = readFileSync(path.join(ROOT, 'public', 'styles.css'), 'utf8');
   const columns = 'grid-template-columns:repeat(auto-fit,minmax(125px,1fr))';
   assert.match(css, new RegExp(`\\.parts-drawing\\{[^}]*${columns.replace(/[()]/g, m => '\\' + m)}[^}]*\\}`), 'сетка общего списка');
   assert.match(css, new RegExp(`\\.parts-strip\\{[^}]*${columns.replace(/[()]/g, m => '\\' + m)}[^}]*overflow:auto[^}]*\\}`), 'лента — та же сетка и с прокруткой');
+  // Контейнер развёрнутого чертежа — flex-колонка, а базовое правило держит align-items:start:
+  // без явного растягивания лента сжимается по содержимому и выстраивается в один столбец слева.
+  assert.match(css, /\.parts-drawing\.has-selection\{[^}]*align-items:stretch[^}]*\}/, 'лента растянута на всю ширину');
   // Повторный клик возвращает общий список.
   detail.querySelector('[data-part-id]').dispatchEvent(new window.Event('click', { bubbles: true }));
   assert.equal(host.classList.contains('has-selection'), false);

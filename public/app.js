@@ -288,7 +288,7 @@ function renderPartsDrawing(r) {
     const rectW=Math.min(maxRectW,maxRectH/ratio);
     const rectH=rectW*ratio;
     const x=(rw-rectW)/2,y=(rh-rectH)/2,qty=p.quantity>1?` × ${p.quantity}`:'',edge=p.edge?.length?`Кромка: ${p.edge.join(', ')}`:'Без кромки';
-    return `<button class="part-card ${large?'expanded':''}" data-part-id="${p.id}" type="button" aria-pressed="${large}"><svg viewBox="0 0 ${rw} ${rh}" preserveAspectRatio="xMidYMid meet" aria-label="${p.name}"><rect x="${x}" y="${y}" width="${rectW}" height="${rectH}" rx="3" fill="#e1e4e7" stroke="#6e757d" stroke-width="${large?2:1}"/><text x="${rw/2}" y="${Math.max(18,y-12)}" text-anchor="middle" class="drawing-dim">${p.length} × ${p.width} мм</text></svg><div class="part-name">${p.name}${qty}</div><div class="part-size">${p.length} × ${p.width} × ${p.thickness} мм</div><div class="part-edge">${edge}</div></button>`;
+    return `<button class="part-card ${large?'expanded':''}" data-part-id="${p.id}" type="button" aria-pressed="${large}"><svg viewBox="0 0 ${rw} ${rh}" preserveAspectRatio="xMidYMid meet" aria-label="${p.name}"><rect x="${x}" y="${y}" width="${rectW}" height="${rectH}" rx="3" fill="#e1e4e7" stroke="#6e757d" stroke-width="${large?2:1}"/><text x="${rw/2}" y="${Math.max(18,y-12)}" text-anchor="middle" class="drawing-dim">${p.length} × ${p.width} мм</text></svg><div class="part-name">${p.name}${qty}</div><div class="part-edge">${edge}</div></button>`;
   };
   // Развёрнутый чертёж занимает место, освободившееся после объёмной модели. Остальные карточки
   // остаются той же лентой, что и при объёмной визуализации: тот же вид и та же прокрутка.
