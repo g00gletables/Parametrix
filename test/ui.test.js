@@ -453,4 +453,57 @@ await test('UI-25: разделы параметров свёрнуты, кро�
   assert.equal($('#status').textContent, '✓ Расчёт корректен');
 });
 
+const shelfFields = () => [...window.document.querySelectorAll('#shelfHeights [data-shelf-index]')].map(i => i.value);
+const setHeight = (index, value) => {
+  const field = window.document.querySelector(`#shelfHeights [data-shelf-index="${index}"]`);
+  field.value = String(value);
+  field.dispatchEvent(new window.Event('input', { bubbles: true }));
+};
+
+await test('UI-26: автозначение высоты берётся у своей полки, а не у соседней', () => {
+  setParam('shelfCount', 2);
+  setHeight(0, 450);
+  // Полка № 1 закреплена сверху, поэтому незаданная полка № 2 оказалась снизу: её поле должно
+  // показывать её собственную высоту, а не высоту соседней.
+  assert.equal(shelfFields()[0], '450', 'закреплённая полка на своём месте');
+  assert.equal(shelfFields()[1], '291', 'незаданная полка показывает свою высоту, а не чужую');
+  assert.equal($('#status').textContent, '✓ Расчёт корректен');
+  // Показанную высоту можно принять как свою: полка обязана остаться там, где стояла.
+  const shown = shelfFields();
+  setHeight(1, shown[1]);
+  assert.deepEqual(shelfFields(), shown, 'принятое автозначение не двигает полку');
+  // Высоты живут в разреженном массиве, поэтому после проверки поля очищаем:
+  // следующие тесты должны начинаться с незакреплённых полок.
+  setHeight(0, '');
+  setHeight(1, '');
+});
+
+await test('UI-27: сохранённый проект открывается тем же изделием', async () => {
+  setParam('shelfCount', 2);
+  setHeight(0, 250);                 // закреплена только нижняя полка: массив высот разреженный
+  assert.equal(shelfFields()[0], '250');
+  // Число полок меняется при уже закреплённой высоте: высоты — разреженный массив,
+  // и перестройка полей не имеет права его обнулять.
+  setParam('shelfCount', 3);
+  assert.equal(shelfFields()[0], '250', 'высота нижней полки уцелела при смене числа полок');
+  const before = shelfFields();
+  let payload = null;
+  globalThis.Blob = class { constructor(parts) { payload = parts[0]; } };
+  window.document.querySelector('#saveProject').dispatchEvent(new window.Event('click', { bubbles: true }));
+  const saved = JSON.parse(payload);
+  assert.equal(saved.parameters.shelfCount, 3);
+  assert.equal(saved.parameters.shelfHeights[0], 250, 'закреплена только нижняя полка');
+  assert.ok(saved.parameters.shelfHeights.slice(1).every(v => v === null || v === undefined),
+    'остальные высоты в файле пустые: ' + JSON.stringify(saved.parameters.shelfHeights));
+  // Перед загрузкой меняем число полок: поля перестраиваются, и высоты должны уцелеть.
+  setParam('shelfCount', 2);
+  const file = { text: async () => payload };
+  const fileInput = window.document.querySelector('#fileInput');
+  Object.defineProperty(fileInput, 'files', { value: [file], configurable: true });
+  fileInput.dispatchEvent(new window.Event('change', { bubbles: true }));
+  assert.ok(await waitFor(() => shelfFields().length === 3), 'после загрузки снова три полки');
+  assert.deepEqual(shelfFields(), before, 'высоты полок не потерялись и не переехали');
+  assert.equal($('#status').textContent, '✓ Расчёт корректен');
+});
+
 assert.equal(typeof app, 'object');

@@ -226,7 +226,7 @@ function buildInstances(p, template, g) {
     // Полка идёт от задней плоскости внутреннего пространства вперёд на заданную глубину (R-017).
     list.push(instance(`shelf-${index + 1}`, partId, p.shelfRemovable ? 'Полка съёмная' : 'Полка',
       [-innerHalf + gap, y0, zInteriorBack], [innerHalf - gap, y0 + T, zInteriorBack + shelfDepth], T,
-      { shelfRemovable: p.shelfRemovable, occurrence: index + 1, shelfDepth,
+      { shelfRemovable: p.shelfRemovable, occurrence: index + 1, shelfIndex: Number.isInteger(g.shelfOrder?.[index]) ? g.shelfOrder[index] : index, shelfDepth,
         // Съёмная полка вынимается, поэтому кромится по всем четырём торцам — даже там,
         // где примыкает к стенке: сзади дополнительного зазора нет, полка упирается в неё.
         forceBanding: Boolean(p.shelfRemovable) }));
@@ -285,7 +285,7 @@ export function resolveShelves(parameters, rules, count, availableDepth = 0) {
   if (count > 0 && !(span > 0)) {
     errors.push({ level: 'error', code: 'SHELVES_DO_NOT_FIT', parameter: 'shelfCount',
       message: `Полки не помещаются: между правилом «${rules.shelfBottomClearance} мм от низа» и «${rules.shelfTopClearance} мм от верха» нет места.` });
-    return { centres: [], depths: [], errors };
+    return { centres: [], depths: [], order: [], errors };
   }
   const bottomLimit = parameters.floorGap + rules.shelfBottomClearance;
   const topLimit = zone.end + T / 2;   // верх полки не ближе shelfTopClearance к низу столешницы
@@ -349,8 +349,10 @@ export function resolveShelves(parameters, rules, count, availableDepth = 0) {
       break;
     }
   }
+  // Порядок: какой номер ввода оказался какой полкой снизу вверх. Он нужен, чтобы интерфейс
+  // показывал рассчитанную высоту именно своей полки, а не соседней.
   const depths = rows.map(r => resolveShelfDepth(parameters, rules, availableDepth, r.index));
-  return { centres: sorted, depths, errors };
+  return { centres: sorted, depths, order: rows.map(r => r.index), errors };
 }
 
 const ASSEMBLY_COORDINATES = {
@@ -557,7 +559,7 @@ export function calculate(project) {
     {id:'R-018',target:'overall',formula:'W × H × D — внешний габарит; выступающее забирает глубину у корпуса',inputs:{W:p.width,H:p.height,D:p.depth,tb:backThickness,mount:backMount,doors:p.doors,doorMount,reserved:depthReserved},result:`корпус ${carcassDepth} мм из ${p.depth} мм`,explanation:`Заданные ${p.width} × ${p.height} × ${p.depth} мм — это внешний габарит готового изделия. ${depthReserved > 0 ? `Из глубины ${p.depth} мм ${[backMount === 'overlay' && backThickness > 0 ? `задняя стенка ${backThickness} мм` : null, p.doors > 0 && !insetDoors ? `накладной фасад ${template.rules.doorStandoff + p.thickness} мм` : null].filter(Boolean).join(' и ')} забирают ${depthReserved} мм, поэтому корпус получается глубиной ${carcassDepth} мм. ` : ''}Свесы столешницы — осознанная добавка оператора, они увеличивают габарит сверх заданного.`}
   ];
 
-  const instances = buildInstances(p, template, { bodyHeight, innerWidth, carcassTop, backThickness, backMount, backName: back.name, backMaterial: back.material, backBandable: back.bandable !== false, plinthRecess, topOverhangSide: p.topOverhangSide, topOverhangFront: p.topOverhangFront, shelfCentres: shelves.centres, shelfDepths, shelfDepth, doorMount });
+  const instances = buildInstances(p, template, { bodyHeight, innerWidth, carcassTop, backThickness, backMount, backName: back.name, backMaterial: back.material, backBandable: back.bandable !== false, plinthRecess, topOverhangSide: p.topOverhangSide, topOverhangFront: p.topOverhangFront, shelfCentres: shelves.centres, shelfDepths, shelfOrder: shelves.order, shelfDepth, doorMount });
   const invalidExtent = instances.filter(i => AXES.some(a => !(i.max[a] - i.min[a] > 0)));
   if (invalidExtent.length) {
     const first = invalidExtent[0];
@@ -646,7 +648,7 @@ export function calculate(project) {
   trace.push({id:'R-010',target:'cutSize',formula:'габарит детали − E по каждому открытому торцу',inputs:{E:p.edgeThickness},result:'в раскрой',explanation:`Размер в раскрой уменьшается на толщину кромки ${p.edgeThickness} мм по каждому открытому торцу. После кромления деталь занимает ровно тот объём, который отведён ей в сборке, поэтому внешний габарит изделия сохраняется.`});
 
   trace.push({id:'R-009',target:'assembly',formula:'единая система координат, мм',inputs:{W:p.width,H:p.height,D:p.depth,T:p.thickness,C:p.floorGap},result:`${instances.length} экз.`,explanation:`Положение каждой детали задано в общей системе координат: X — ширина, Y — высота, Z — глубина, начало — центр основания на уровне пола. Координаты указывают центр детали. Экземпляров: ${instances.length}.`});
-  return {valid:true,schemaVersion:SCHEMA_VERSION,rulesVersion:RULES_VERSION,template:template.id,templateName:template.name,bounds:{width:p.width,height:p.height,depth:p.depth},bodyHeight,parts,warnings:validation.warnings,trace,overall:{width:Math.max(...instances.map(i=>i.max.x))-Math.min(...instances.map(i=>i.min.x)),height:Math.max(...instances.map(i=>i.max.y))-Math.min(...instances.map(i=>i.min.y)),depth:Math.max(...instances.map(i=>i.max.z))-Math.min(...instances.map(i=>i.min.z))},rules:{floorGap:p.floorGap,floorGapRule:'R-001',doorGap:template.rules.doorGap,doorGapBetween:template.rules.doorGapBetween,doorStandoff:template.rules.doorStandoff,doorInsetGap:template.rules.doorInsetGap,doorMount,removableShelfGap:template.rules.removableShelfGap,edgeThickness:p.edgeThickness,shelfTopClearance:template.rules.shelfTopClearance,shelfBottomClearance:template.rules.shelfBottomClearance,shelfCount,shelfDepth,shelfDepths:shelfDepths.map(d => Math.round(d)),shelfDepthModes:shelfDepths.map((_, i) => shelfDepthModeAt(p, i)),shelfDepthAvailable:Math.round(availableDepth),backPanel:back.id,backPanelMount:backMount,backPanelThickness:backThickness,backPanelBandable:back.bandable !== false,carcassDepth,depthReserved,plinthRecess,topOverhangSide:p.topOverhangSide,topOverhangFront:p.topOverhangFront,carcassTop},assembly:toAssembly(instances)};
+  return {valid:true,schemaVersion:SCHEMA_VERSION,rulesVersion:RULES_VERSION,template:template.id,templateName:template.name,bounds:{width:p.width,height:p.height,depth:p.depth},bodyHeight,parts,warnings:validation.warnings,trace,overall:{width:Math.max(...instances.map(i=>i.max.x))-Math.min(...instances.map(i=>i.min.x)),height:Math.max(...instances.map(i=>i.max.y))-Math.min(...instances.map(i=>i.min.y)),depth:Math.max(...instances.map(i=>i.max.z))-Math.min(...instances.map(i=>i.min.z))},rules:{floorGap:p.floorGap,floorGapRule:'R-001',doorGap:template.rules.doorGap,doorGapBetween:template.rules.doorGapBetween,doorStandoff:template.rules.doorStandoff,doorInsetGap:template.rules.doorInsetGap,doorMount,removableShelfGap:template.rules.removableShelfGap,edgeThickness:p.edgeThickness,shelfTopClearance:template.rules.shelfTopClearance,shelfBottomClearance:template.rules.shelfBottomClearance,shelfCount,shelfDepth,shelfOrder:shelves.order,shelfDepths:shelfDepths.map(d => Math.round(d)),shelfDepthModes:shelfDepths.map((_, i) => shelfDepthModeAt(p, i)),shelfDepthAvailable:Math.round(availableDepth),backPanel:back.id,backPanelMount:backMount,backPanelThickness:backThickness,backPanelBandable:back.bandable !== false,carcassDepth,depthReserved,plinthRecess,topOverhangSide:p.topOverhangSide,topOverhangFront:p.topOverhangFront,carcassTop},assembly:toAssembly(instances)};
 }
 
 export function exportCsv(result) {

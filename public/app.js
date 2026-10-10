@@ -41,7 +41,8 @@ function renderDynamicControls() {
   const host = $('#shelfHeights');
   if (!host) return;
   if (host.children.length !== count) {
-    if ((project.parameters.shelfHeights || []).length !== count) project.parameters.shelfHeights = [];
+    // Высоты не обнуляем: массив разреженный (заданы не все полки), и это нормально.
+    if (!Array.isArray(project.parameters.shelfHeights)) project.parameters.shelfHeights = [];
     host.innerHTML = Array.from({ length: count }, (_, i) => `<label>Полка ${i + 1}, мм<input type="number" data-shelf-index="${i}" min="1" step="1" placeholder="авто"></label>`).join('');
   }
   const placed = (result.assembly?.instances || []).filter(i => i.partId.startsWith('shelf')).sort((a, b) => a.position.y - b.position.y);
@@ -50,7 +51,11 @@ function renderDynamicControls() {
     const index = Number(input.dataset.shelfIndex);
     const manual = project.parameters.shelfHeights?.[index];
     // Поле — это расстояние от пола до верха полки: ровно то, что понимает движок.
-    const auto = placed[index] ? Math.round(placed[index].position.y + placed[index].size.y / 2 + (Number(project.parameters.thickness) || 0) / 2) : '';
+    // Позиция в сборке задана центром детали, поэтому верх = центр + половина толщины.
+    // Свою полку ищем по номеру, а не по порядку снизу вверх: закреплённая полка может
+    // оказаться выше незаданной, и тогда соседние номера меняются местами.
+    const own = placed.find(item => item.shelfIndex === index) ?? placed[index];
+    const auto = own ? Math.round(own.position.y + own.size.y / 2) : '';
     input.value = Number.isFinite(manual) ? manual : auto;
     input.classList.toggle('auto', !Number.isFinite(manual));
   });
