@@ -27,7 +27,7 @@ async function serveFile(res, file) {
   try {
     const stat = await fs.stat(file);
     if (!stat.isFile()) return false;
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
     res.end(await fs.readFile(file));
     return true;
   } catch { return false; }
@@ -38,7 +38,7 @@ async function serveFile(res, file) {
 async function serveRulesModule(res) {
   try {
     const source = renderRulesModule(await loadRuleFiles(RULES_DIR));
-    res.writeHead(200, { 'Content-Type': MIME['.js'], 'Cache-Control': 'no-cache' });
+    res.writeHead(200, { 'Content-Type': MIME['.js'], 'Cache-Control': 'no-store' });
     res.end(source);
     return true;
   } catch (error) {

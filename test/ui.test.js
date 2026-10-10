@@ -408,4 +408,17 @@ await test('UI-23: служебный элемент nl-badge-frame удаляе
   assert.equal($('#parts').textContent.length > 0, true);
 });
 
+await test('UI-24: высота боковых панелей равна высоте визуализации', () => {
+  const viewer = window.document.querySelector('.viewer.panel');
+  assert.ok(viewer, 'блок визуализации на месте');
+  // В браузере высоту даёт вёрстка; здесь подставляем её, чтобы проверить саму привязку.
+  viewer.getBoundingClientRect = () => ({ width: 700, height: 700, top: 0, left: 0, right: 700, bottom: 700, x: 0, y: 0 });
+  window.dispatchEvent(new window.Event('resize', { bubbles: false }));
+  for (const selector of ['.panel.left-panel', '.panel.right-panel']) {
+    assert.equal(window.document.querySelector(selector).style.height, '700px', selector);
+  }
+  // Строка сетки тоже не должна быть выше визуализации: иначе под списком деталей пусто.
+  assert.equal(window.document.querySelector('.workspace').style.height, '700px');
+});
+
 assert.equal(typeof app, 'object');
