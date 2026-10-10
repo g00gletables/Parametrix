@@ -1,0 +1,6 @@
+node_modules/
+dist/
+# src/rules.generated.js собирается из src/rules/*.json скриптом scripts/generate-rules.mjs
+/src/rules.generated.js
+*.log
+.DS_Store
