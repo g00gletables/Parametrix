@@ -17,7 +17,7 @@ const TRACE_LABELS = {
 };
 const EDGE_LABELS = { left: 'Лево', right: 'Право', top: 'Верх', bottom: 'Низ', front: 'Перед', back: 'Зад' };
 const inputs = [...document.querySelectorAll('[data-param]')];
-let selectedPartId = null;
+let selectedInstanceId = null;
 let THREE = null, scene = null, camera = null, renderer = null, group = null;
 
 function renderInputs() {
@@ -181,7 +181,8 @@ function renderResult() {
 function recalculate() {
   syncTemplateRule();
   result = canCalculate() ? calculate(project) : { valid:false, warnings:[{level:'error',message:'Расчёт заблокирован лицензией.'}], parts:[], trace:[], rulesVersion:'', schemaVersion:'' };
-  if (!result.parts.some(p => p.id === selectedPartId)) selectedPartId = null;
+  // Выбранная деталь считается по экземпляру: убрали полку — снимаем и увеличенный чертёж.
+  if (!(result.assembly?.instances ?? []).some(i => i.id === selectedInstanceId)) selectedInstanceId = null;
   renderResult();
   renderModel(result);
 }
@@ -247,7 +248,7 @@ $('#hideHints').addEventListener('change', e => applyHintsPreference(e.target.ch
 try {
   if (window.localStorage.getItem(HINTS_KEY) === '1') { $('#hideHints').checked = true; applyHintsPreference(true); }
 } catch { /* приватный режим */ }
-$('#newProject').addEventListener('click', () => { project = structuredClone(DEFAULT_PROJECT); project.id = crypto.randomUUID(); project.edgeOverrides = {}; selectedPartId = null; renderInputs(); recalculate(); });
+$('#newProject').addEventListener('click', () => { project = structuredClone(DEFAULT_PROJECT); project.id = crypto.randomUUID(); project.edgeOverrides = {}; selectedInstanceId = null; renderInputs(); recalculate(); });
 // Файл проекта = параметры (источник правды) + производный снимок раскроя, чтобы по файлу
 // было видно готовое изделие без запуска расчёта. При загрузке снимок игнорируется.
 function projectPayload() {
@@ -278,10 +279,20 @@ function renderPartsDrawing(r) {
     viewer?.classList.remove('has-part-selection');
     return;
   }
-  const selected = r.parts.find(p => p.id === selectedPartId);
+  // Карточка — на каждую деталь изделия, а не на позицию спецификации: две одинаковые полки
+  // это «Полка 1» и «Полка 2». Порядок карточек повторяет порядок спецификации.
+  const instances = r.assembly?.instances ?? [];
+  const cards = [];
+  for (const part of r.parts) {
+    const own = instances.filter(item => item.partId === part.id)
+      .sort((a, b) => (a.occurrence ?? 0) - (b.occurrence ?? 0));
+    const count = own.length || Number(part.quantity) || 1;
+    for (let n = 0; n < count; n++) cards.push({ part, instance: own[n], number: n + 1, count });
+  }
+  const selected = cards.find(card => card.instance && card.instance.id === selectedInstanceId);
   host.classList.toggle('has-selection', Boolean(selected));
   viewer?.classList.toggle('has-part-selection', Boolean(selected));
-  const cardHtml = (p, large) => {
+  const cardHtml = ({ part: p, instance, number, count }, large) => {
     const rw=large?800:240, rh=large?480:100;
     // Чертим деталь так, как она стоит в изделии: если среди её осей есть высота, она идёт
     // по вертикали (боковина стоит, а не лежит на боку), иначе по горизонтали — ширина,
@@ -293,7 +304,7 @@ function renderPartsDrawing(r) {
     const maxRectW=large?660:190, maxRectH=large?340:58;
     const rectW=Math.min(maxRectW,maxRectH/ratio);
     const rectH=rectW*ratio;
-    const x=(rw-rectW)/2,y=(rh-rectH)/2,qty=p.quantity>1?` × ${p.quantity}`:'';
+    const x=(rw-rectW)/2,y=(rh-rectH)/2;
     const sides = p.edge ?? [];
     const sideCount = sides.length;
     const sideWord = pluralRu(sideCount, 'сторона', 'стороны', 'сторон');
@@ -324,17 +335,19 @@ function renderPartsDrawing(r) {
       const label = EDGE_LABELS[item.side] || item.side;
       return `<rect class="part-band" data-edge-side="${item.side}" x="${geometry.x}" y="${geometry.y}" width="${geometry.width}" height="${geometry.height}" fill="#b08968"><title>Кромка: ${label}</title></rect>`;
     }).join('');
-    const marked = !large && p.id === selectedPartId ? ' selected' : '';
-    return `<button class="part-card${large?' expanded':''}${marked}" data-part-id="${p.id}" type="button" aria-pressed="${large}"><svg viewBox="0 0 ${rw} ${rh}" preserveAspectRatio="xMidYMid meet" aria-label="${p.name}"><rect x="${x}" y="${y}" width="${rectW}" height="${rectH}" rx="3" fill="#e1e4e7" stroke="#6e757d" stroke-width="${large?2:1}"/>${bands}<text x="${rw/2}" y="${Math.max(18,y-12)}" text-anchor="middle" class="drawing-dim">${p.length} × ${p.width} мм</text></svg><div class="part-name">${p.name}${qty}</div>${large?`<div class="part-size">${p.length} × ${p.width} × ${p.thickness} мм</div>`:''}<div class="part-edge">${large?edgeFull:edge}</div>${large&&rules?`<div class="part-rules">${rules}</div>`:''}</button>`;
+    const title = count > 1 ? `${p.name} ${number}` : p.name;
+    const marked = !large && instance && instance.id === selectedInstanceId ? ' selected' : '';
+    return `<button class="part-card${large?' expanded':''}${marked}" data-instance-id="${instance?.id ?? ''}" data-part-id="${p.id}" type="button" aria-pressed="${large}"><svg viewBox="0 0 ${rw} ${rh}" preserveAspectRatio="xMidYMid meet" aria-label="${p.name}"><rect x="${x}" y="${y}" width="${rectW}" height="${rectH}" rx="3" fill="#e1e4e7" stroke="#6e757d" stroke-width="${large?2:1}"/>${bands}<text x="${rw/2}" y="${Math.max(18,y-12)}" text-anchor="middle" class="drawing-dim">${p.length} × ${p.width} мм</text></svg><div class="part-name">${title}</div>${large?`<div class="part-size">${p.length} × ${p.width} × ${p.thickness} мм</div>`:''}<div class="part-edge">${large?edgeFull:edge}</div>${large&&rules?`<div class="part-rules">${rules}</div>`:''}</button>`;
   };
   // Развёрнутый чертёж занимает место, освободившееся после объёмной модели. Лента при этом
   // остаётся прежней и в том же порядке: выбранная деталь из неё не уходит, а только помечается,
   // иначе карточки сдвигаются и под курсором оказывается соседняя деталь.
   host.innerHTML = selected
-    ? `<div class="part-detail">${cardHtml(selected, true)}</div><div class="parts-strip">${r.parts.map(p => cardHtml(p, false)).join('')}</div>`
-    : r.parts.map(p => cardHtml(p, false)).join('');
-  host.querySelectorAll('[data-part-id]').forEach(node => node.addEventListener('click', () => {
-    selectedPartId=selectedPartId===node.dataset.partId?null:node.dataset.partId;
+    ? `<div class="part-detail">${cardHtml(selected, true)}</div><div class="parts-strip">${cards.map(card => cardHtml(card, false)).join('')}</div>`
+    : cards.map(card => cardHtml(card, false)).join('');
+  host.querySelectorAll('[data-instance-id]').forEach(node => node.addEventListener('click', () => {
+    const id = node.dataset.instanceId;
+    selectedInstanceId = selectedInstanceId === id ? null : id;
     renderPartsDrawing(result);
   }));
 }

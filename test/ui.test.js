@@ -508,8 +508,8 @@ await test('UI-27: сохранённый проект открывается т
 
 await test('UI-28: развёрнутый чертёж детали не обрезает ленту остальных', () => {
   const host = window.document.querySelector('#partsDrawing');
-  const cards = () => [...host.querySelectorAll('[data-part-id]')];
-  const order = () => cards().map(card => card.dataset.partId);
+  const cards = () => [...host.querySelectorAll('[data-instance-id]')];
+  const order = () => cards().map(card => card.dataset.instanceId);
   const total = cards().length;
   assert.ok(total > 3, 'схемы деталей отрисованы');
   assert.equal(host.classList.contains('has-selection'), false, 'по умолчанию показан общий список');
@@ -518,18 +518,18 @@ await test('UI-28: развёрнутый чертёж детали не обр�
   assert.equal(host.classList.contains('has-selection'), true, 'чертёж развёрнут');
   const detail = host.querySelector('.part-detail');
   assert.ok(detail, 'у развёрнутого чертежа свой контейнер');
-  assert.equal(detail.querySelectorAll('[data-part-id]').length, 1);
+  assert.equal(detail.querySelectorAll('[data-instance-id]').length, 1);
   assert.equal(detail.querySelector('.part-card').classList.contains('expanded'), true);
   const strip = host.querySelector('.parts-strip');
   assert.ok(strip, 'остальные карточки собраны в отдельную ленту');
   // Выбранная деталь остаётся в ленте на своём месте и только помечается: иначе карточки
   // сдвигаются, под курсором оказывается соседняя и лента «гоняет» их по кругу.
-  assert.equal(strip.querySelectorAll('[data-part-id]').length, total, 'ни одна карточка не пропала');
-  assert.deepEqual([...strip.querySelectorAll('[data-part-id]')].map(c => c.dataset.partId), baseline,
+  assert.equal(strip.querySelectorAll('[data-instance-id]').length, total, 'ни одна карточка не пропала');
+  assert.deepEqual([...strip.querySelectorAll('[data-instance-id]')].map(c => c.dataset.instanceId), baseline,
     'порядок карточек не зависит от выбора');
   const marked = strip.querySelectorAll('.part-card.selected');
   assert.equal(marked.length, 1, 'выбранная карточка помечена');
-  assert.equal(marked[0].dataset.partId, baseline[0], 'помечена именно выбранная');
+  assert.equal(marked[0].dataset.instanceId, baseline[0], 'помечена именно выбранная');
   // Размер подписан на чертеже и в развёрнутой карточке, а в ленте карточки остаются короткими.
   assert.ok(detail.querySelector('.part-size'), 'в развёрнутой карточке размер показан');
   assert.equal(strip.querySelector('.part-size'), null, 'в ленте размер не дублируем');
@@ -542,7 +542,7 @@ await test('UI-28: развёрнутый чертёж детали не обр�
   // без явного растягивания лента сжимается по содержимому и выстраивается в один столбец слева.
   assert.match(css, /\.parts-drawing\.has-selection\{[^}]*align-items:stretch[^}]*\}/, 'лента растянута на всю ширину');
   // Повторный клик возвращает общий список.
-  detail.querySelector('[data-part-id]').dispatchEvent(new window.Event('click', { bubbles: true }));
+  detail.querySelector('[data-instance-id]').dispatchEvent(new window.Event('click', { bubbles: true }));
   assert.equal(host.classList.contains('has-selection'), false);
   assert.equal(host.querySelector('.part-detail'), null);
   assert.equal(cards().length, total);
@@ -632,6 +632,30 @@ await test('UI-32: чертёж повторяет расположение де
   assert.ok(Math.abs(Number(low.getAttribute('y')) + Number(low.getAttribute('height')) - (sideBox[1] + sideBox[3])) < 0.01,
     'полоса низа прижата к нижней границе чертежа');
   assert.ok(Math.abs(Number(low.getAttribute('width')) - sideBox[2]) < 0.01, 'полоса идёт во всю ширину грани');
+});
+
+await test('UI-33: одинаковые детали — отдельные карточки, выбор не ездит по кругу', () => {
+  window.document.querySelector('#newProject').dispatchEvent(new window.Event('click', { bubbles: true }));
+  setParam('shelfCount', 2);
+  const host = window.document.querySelector('#partsDrawing');
+  const shelfNames = () => [...host.querySelectorAll('[data-instance-id]')]
+    .map(card => card.querySelector('.part-name').textContent).filter(name => /^Полка/.test(name));
+  assert.deepEqual(shelfNames(), ['Полка 1', 'Полка 2'], 'две одинаковые полки — две карточки');
+  const ids = [...host.querySelectorAll('[data-instance-id]')].map(card => card.dataset.instanceId);
+  assert.equal(new Set(ids).size, ids.length, 'у каждой детали свой номер в сборке');
+  // Клик по второй полке разворачивает именно её и помечает её карточку.
+  const second = () => [...host.querySelectorAll('[data-instance-id]')]
+    .filter(card => !card.closest('.part-detail'))
+    .find(card => card.querySelector('.part-name').textContent === 'Полка 2');
+  second().dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal(host.querySelector('.part-detail .part-name').textContent, 'Полка 2', 'развернули вторую полку');
+  const marked = [...host.querySelectorAll('.parts-strip .part-card.selected')];
+  assert.equal(marked.length, 1, 'помечена одна карточка');
+  assert.equal(marked[0].querySelector('.part-name').textContent, 'Полка 2', 'помечена выбранная');
+  // Повторный клик по той же карточке закрывает чертёж, а не переключает на соседнюю деталь.
+  second().dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal(host.classList.contains('has-selection'), false, 'повторный клик закрыл чертёж');
+  assert.deepEqual(shelfNames(), ['Полка 1', 'Полка 2'], 'карточки остались на своих местах');
 });
 
 assert.equal(typeof app, 'object');
