@@ -414,17 +414,23 @@ await test('UI-23: служебный элемент nl-badge-frame удаляе
   assert.equal($('#parts').textContent.length > 0, true);
 });
 
-await test('UI-24: высота боковых панелей равна высоте визуализации', () => {
-  const viewer = window.document.querySelector('.viewer.panel');
-  assert.ok(viewer, 'блок визуализации на месте');
-  // В браузере высоту даёт вёрстка; здесь подставляем её, чтобы проверить саму привязку.
-  viewer.getBoundingClientRect = () => ({ width: 700, height: 700, top: 0, left: 0, right: 700, bottom: 700, x: 0, y: 0 });
-  window.dispatchEvent(new window.Event('resize', { bubbles: false }));
-  for (const selector of ['.panel.left-panel', '.panel.right-panel']) {
-    assert.equal(window.document.querySelector(selector).style.height, '700px', selector);
+await test('UI-24: боковые панели по высоте блока визуализации', () => {
+  const slots = [...window.document.querySelectorAll('.workspace > .panel-slot')];
+  assert.equal(slots.length, 2, 'каждая боковая панель лежит в своём слоте сетки');
+  for (const slot of slots) {
+    const panel = slot.querySelector(':scope > .panel');
+    assert.ok(panel, 'в слоте лежит панель');
+    assert.ok(panel.matches('.left-panel, .right-panel'), panel.className);
   }
-  // Строка сетки тоже не должна быть выше визуализации: иначе под списком деталей пусто.
-  assert.equal(window.document.querySelector('.workspace').style.height, '700px');
+  const viewer = window.document.querySelector('.workspace > .viewer.panel');
+  assert.ok(viewer, 'визуализация — третий элемент той же строки сетки');
+  // Равенство высот задаёт вёрстка, а не замеры в JS: слот растягивается по строке,
+  // строка получает высоту визуализации, панель занимает слот целиком.
+  const css = readFileSync(path.join(ROOT, 'public', 'styles.css'), 'utf8');
+  assert.match(css, /\.panel-slot\{position:relative[^}]*\}/, 'слот — область позиционирования');
+  assert.match(css, /\.left-panel,\.right-panel\{[^}]*position:absolute[^}]*\}/, 'панель занимает слот целиком');
+  assert.match(css, /\.workspace\{[^}]*align-items:stretch[^}]*\}/, 'слоты растягиваются по строке');
+  assert.match(css, /\.viewer\{[^}]*align-self:start[^}]*\}/, 'визуализация не растягивается');
 });
 
 await test('UI-25: разделы параметров свёрнуты, кроме размеров изделия', () => {

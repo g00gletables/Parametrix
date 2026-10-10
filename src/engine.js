@@ -274,7 +274,8 @@ export function shelfPositions(parameters, rules, count) {
 }
 
 // Высота полки задаётся оператором как расстояние от пола до верха полки.
-// Что не задано — распределяется равномерно. Возвращает центры полок и ошибки правил.
+// Закреплённые полки делят зону на отрезки: незаданные распределяются по свободному месту,
+// поэтому соседи разъезжаются, а не упираются в закреплённую и не вызывают ложную ошибку.
 export function resolveShelves(parameters, rules, count, availableDepth = 0) {
   const zone = shelfZone(parameters, rules);
   const span = zone.end - zone.start;
@@ -284,25 +285,59 @@ export function resolveShelves(parameters, rules, count, availableDepth = 0) {
   if (count > 0 && !(span > 0)) {
     errors.push({ level: 'error', code: 'SHELVES_DO_NOT_FIT', parameter: 'shelfCount',
       message: `Полки не помещаются: между правилом «${rules.shelfBottomClearance} мм от низа» и «${rules.shelfTopClearance} мм от верха» нет места.` });
-    return { centres: [], errors };
+    return { centres: [], depths: [], errors };
   }
-  const rows = [];
+  const bottomLimit = parameters.floorGap + rules.shelfBottomClearance;
+  const topLimit = zone.end + T / 2;   // верх полки не ближе shelfTopClearance к низу столешницы
+  const pinned = [];
   for (let i = 0; i < count; i++) {
     const value = given[i];
-    if (Number.isFinite(value)) {
-      const centre = value - T / 2;
-      if (centre - T / 2 < parameters.floorGap + rules.shelfBottomClearance - EPS) {
-        errors.push({ level: 'error', code: 'SHELF_TOO_LOW', parameter: 'shelfHeights',
-          message: `Полка ${i + 1}: высота ${value} мм нарушает правило — от низа корпуса должно оставаться не меньше ${rules.shelfBottomClearance} мм.` });
-      }
-      if (centre + T / 2 > zone.end + T / 2 + EPS) {
-        errors.push({ level: 'error', code: 'SHELF_TOO_HIGH', parameter: 'shelfHeights',
-          message: `Полка ${i + 1}: высота ${value} мм нарушает правило — до низа столешницы должно оставаться не меньше ${rules.shelfTopClearance} мм.` });
-      }
-      rows.push({ centre, index: i });
-    } else {
-      rows.push({ centre: Math.round(zone.start + span * (i + 0.5) / count), index: i });
+    if (!Number.isFinite(value)) continue;
+    const centre = value - T / 2;
+    if (centre - T / 2 < bottomLimit - EPS) {
+      errors.push({ level: 'error', code: 'SHELF_TOO_LOW', parameter: 'shelfHeights',
+        message: `Полка ${i + 1}: высота ${value} мм нарушает правило — от низа корпуса должно оставаться не меньше ${rules.shelfBottomClearance} мм.` });
     }
+    if (value > topLimit + EPS) {
+      errors.push({ level: 'error', code: 'SHELF_TOO_HIGH', parameter: 'shelfHeights',
+        message: `Полка ${i + 1}: высота ${value} мм нарушает правило — до низа столешницы должно оставаться не меньше ${rules.shelfTopClearance} мм.` });
+    }
+    pinned.push({ index: i, centre });
+  }
+  pinned.sort((a, b) => a.centre - b.centre || a.index - b.index);
+  const rows = [];
+  if (pinned.length === 0) {
+    // Ничего не задано — полки стоят равномерно по всей зоне.
+    for (let i = 0; i < count; i++) rows.push({ centre: Math.round(zone.start + span * (i + 0.5) / count), index: i });
+  } else {
+    const taken = new Set(pinned.map(p => p.index));
+    const free = [];
+    for (let i = 0; i < count; i++) if (!taken.has(i)) free.push(i);
+    // Отрезки: от низа зоны до первой закреплённой, между закреплёнными, от последней до верха.
+    const edges = [zone.start, ...pinned.map(p => p.centre), zone.end];
+    const lengths = edges.slice(1).map((edge, g) => Math.max(0, edge - edges[g]));
+    // Полку ставим только в отрезок, где до обеих границ остаётся не меньше толщины материала:
+    // иначе она упрётся в закреплённую соседку. Сначала по одной — начиная с самого длинного
+    // отрезка, затем остаток раздаётся по кругу, тоже от длинных к коротким.
+    const byLength = lengths.map((_, g) => g).sort((a, b) => lengths[b] - lengths[a]);
+    const roomy = byLength.filter(g => lengths[g] >= 2 * T);
+    const order = roomy.length ? roomy : byLength.slice(0, 1);
+    const quota = lengths.map(() => 0);
+    let left = free.length;
+    for (const g of order) { if (left <= 0) break; quota[g] += 1; left -= 1; }
+    while (left > 0) {
+      const before = left;
+      for (const g of order) { if (left <= 0) break; quota[g] += 1; left -= 1; }
+      if (left === before) break;
+    }
+    let cursor = 0;
+    lengths.forEach((length, g) => {
+      for (let j = 0; j < quota[g]; j++) {
+        rows.push({ centre: Math.round(edges[g] + length * (j + 0.5) / quota[g]), index: free[cursor] });
+        cursor += 1;
+      }
+    });
+    for (const p of pinned) rows.push({ centre: Math.round(p.centre), index: p.index });
   }
   // Полки нумеруются снизу вверх, поэтому глубина каждой едет вместе со своим центром.
   rows.sort((a, b) => a.centre - b.centre || a.index - b.index);
@@ -310,7 +345,7 @@ export function resolveShelves(parameters, rules, count, availableDepth = 0) {
   for (let i = 1; i < sorted.length; i++) {
     if (sorted[i] - sorted[i - 1] < T - EPS) {
       errors.push({ level: 'error', code: 'SHELVES_OVERLAP', parameter: 'shelfHeights',
-        message: `Полки пересекаются: между соседними полками должно быть не меньше ${T} мм.` });
+        message: `Полка ${rows[i - 1].index + 1} (${sorted[i - 1] + T / 2} мм) и полка ${rows[i].index + 1} (${sorted[i] + T / 2} мм) стоят ближе ${T} мм друг к другу. Раздвиньте их или уберите лишнюю.` });
       break;
     }
   }

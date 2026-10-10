@@ -49,7 +49,8 @@ function renderDynamicControls() {
     if (document.activeElement === input) return;
     const index = Number(input.dataset.shelfIndex);
     const manual = project.parameters.shelfHeights?.[index];
-    const auto = placed[index] ? Math.round(placed[index].position.y + placed[index].size.y / 2) : '';
+    // Поле — это расстояние от пола до верха полки: ровно то, что понимает движок.
+    const auto = placed[index] ? Math.round(placed[index].position.y + placed[index].size.y / 2 + (Number(project.parameters.thickness) || 0) / 2) : '';
     input.value = Number.isFinite(manual) ? manual : auto;
     input.classList.toggle('auto', !Number.isFinite(manual));
   });
@@ -404,27 +405,6 @@ function init3D(){
   });
 }
 function animate(){if(!renderer||!scene||!camera)return;requestAnimationFrame(animate);renderer.render(scene,camera);}
-// Боковые панели не должны быть выше блока визуализации: иначе под списком деталей остаётся
-// пустое место и спецификация уезжает вниз. Высоту панелей задаём в пикселях по фактической
-// высоте .viewer.panel — внутри панели прокручиваются сами.
-const viewerPanel = document.querySelector('.viewer.panel');
-const sidePanels = [...document.querySelectorAll('.panel.left-panel, .panel.right-panel')];
-const workspace = document.querySelector('.workspace');
-function syncPanelHeight() {
-  if (!viewerPanel || !sidePanels.length) return;
-  const height = Math.round(viewerPanel.getBoundingClientRect().height);
-  if (!(height > 0)) return;
-  // Панели — по высоте визуализации, а строка сетки — ровно под неё: иначе высоту строки
-  // держит самая длинная панель и под списком деталей остаётся пустое место.
-  for (const panel of sidePanels) panel.style.height = `${height}px`;
-  if (workspace) workspace.style.height = `${height}px`;
-  document.documentElement.style.setProperty('--panel-height', `${height}px`);
-}
-syncPanelHeight();
-window.addEventListener('resize', syncPanelHeight);
-window.addEventListener('load', syncPanelHeight);
-document.fonts?.ready?.then(syncPanelHeight);
-if (viewerPanel && typeof ResizeObserver === 'function') new ResizeObserver(syncPanelHeight).observe(viewerPanel);
 // Служебный элемент хостинга id="nl-badge-frame" появляется один раз при старте страницы:
 // убираем его сразу, если он уже в разметке, иначе дожидаемся первого появления наблюдателем.
 (function removeBadgeFrame() {

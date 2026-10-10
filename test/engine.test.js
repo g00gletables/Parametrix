@@ -897,6 +897,37 @@ test('SD-04: глубина полки не меняет высоты и не л
   assert.equal(calculate(project({ shelfCount: 0, shelfDepthMode: 'half' })).parts.some(p => p.id === 'shelf'), false);
 });
 
+test('SH-01: закреплённая полка раздвигает соседей, а не ломает расчёт', () => {
+  const T = 16;
+  // Верх полки: в расчёте полка задана центром, поэтому к центру добавляем половину толщины.
+  const tops = r => r.assembly.instances.filter(i => i.partId.startsWith('shelf'))
+    .map(i => Math.round(i.position.y + i.size.y / 2)).sort((a, b) => a - b);
+  const auto = calculate(project({ shelfCount: 3 }));
+  assert.deepEqual(tops(auto), [199, 333, 467], 'без ввода полки стоят равномерно по зоне');
+  // Полку передвинули в середину: соседи разъезжаются по свободному месту, а не упираются в неё.
+  const moved = calculate(project({ shelfCount: 3, shelfHeights: [null, 350] }));
+  assert.equal(moved.valid, true, moved.warnings.map(w => w.code).join(','));
+  assert.deepEqual(tops(moved), [241, 350, 442], 'закреплённая стоит там, где сказано');
+  assert.ok(tops(moved)[0] < 350 - T && tops(moved)[2] > 350 + T, 'соседи отошли от закреплённой');
+  // Две закреплённые полки делят зону на три отрезка, свободная уходит в самый длинный.
+  const both = calculate(project({ shelfCount: 3, shelfHeights: [200, null, 500] }));
+  assert.equal(both.valid, true, both.warnings.map(w => w.code).join(','));
+  assert.deepEqual(tops(both), [200, 350, 500]);
+  // Нижняя полка у самого низа: соседи поднимаются выше.
+  const low = calculate(project({ shelfCount: 3, shelfHeights: [140] }));
+  assert.equal(low.valid, true, low.warnings.map(w => w.code).join(','));
+  assert.equal(tops(low)[0], 140);
+  // Границы зоны по-прежнему проверяются.
+  assert.equal(calculate(project({ shelfCount: 3, shelfHeights: [130] })).valid, false);
+  assert.equal(calculate(project({ shelfCount: 3, shelfHeights: [540] })).valid, false);
+  // Настоящее пересечение остаётся ошибкой и называет обе полки.
+  const tight = calculate(project({ shelfCount: 3, shelfHeights: [300, 310, 320] }));
+  assert.equal(tight.valid, false);
+  const overlap = tight.warnings.find(w => w.code === 'SHELVES_OVERLAP');
+  assert.ok(overlap, tight.warnings.map(w => w.code).join(','));
+  assert.match(overlap.message, /Полка 1 \(\d+ мм\) и полка 2/);
+});
+
 test('SD-05: глубина задаётся для каждой полки отдельно', () => {
   const r = calculate(project({ shelfCount: 3, shelfDepthModes: ['full', 'custom', 'half'], shelfDepths: [null, 300, null] }));
   assert.equal(r.valid, true, r.warnings.map(w => w.message).join(' | '));
