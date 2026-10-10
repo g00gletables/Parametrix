@@ -521,8 +521,9 @@ await test('UI-28: развёрнутый чертёж детали не обр�
   const strip = host.querySelector('.parts-strip');
   assert.ok(strip, 'остальные карточки собраны в отдельную ленту');
   assert.equal(strip.querySelectorAll('[data-part-id]').length, total - 1, 'остальные детали никуда не делись');
-  // Размеры детали подписаны на самом чертеже, поэтому в карточке их не дублируем.
-  assert.equal(host.querySelector('.part-size'), null, 'размеры в карточке свёрнуты');
+  // Размер подписан на чертеже и в развёрнутой карточке, а в ленте карточки остаются короткими.
+  assert.ok(detail.querySelector('.part-size'), 'в развёрнутой карточке размер показан');
+  assert.equal(strip.querySelector('.part-size'), null, 'в ленте размер не дублируем');
   // Лента — это та же сетка, что и при объёмной визуализации: карточки не обрезаны, а прокручиваются.
   const css = readFileSync(path.join(ROOT, 'public', 'styles.css'), 'utf8');
   const columns = 'grid-template-columns:repeat(auto-fit,minmax(125px,1fr))';
@@ -562,6 +563,43 @@ await test('UI-30: полки нумеруются сверху вниз', () =>
   assert.equal(shelfFields()[0], '200', 'полка № 1 стоит там, где её закрепили');
   assert.ok(Number(shelfFields()[1]) > 200, 'полка № 2 осталась выше');
   assert.equal($('#status').textContent, '✓ Расчёт корректен');
+});
+
+await test('UI-31: развёрнутый чертёж подписывает размер, кромку и правила детали', () => {
+  const host = window.document.querySelector('#partsDrawing');
+  const card = [...host.querySelectorAll('[data-part-id]')]
+    .find(node => /Цоколь/.test(node.querySelector('.part-name').textContent));
+  card.dispatchEvent(new window.Event('click', { bubbles: true }));
+  const big = host.querySelector('.part-detail .part-card');
+  assert.match(big.querySelector('.part-size').textContent, /^\d+ × \d+ × \d+ мм$/, 'размер детали подписан');
+  const edgeText = big.querySelector('.part-edge').textContent;
+  assert.match(edgeText, /^Кромка: \d+ сторон(?:а|ы)? \(/, 'сколько сторон окромлено и каких');
+  assert.match(big.querySelector('.part-rules').textContent, /^\d+ правил(?:о|а)?: R-\d+(?:, R-\d+)*$/,
+    'сколько правил применено к детали и каких именно');
+  // Кромку видно на самом чертеже: полоса ложится на каждую окромлённую грань.
+  const sides = Number(edgeText.match(/(\d+)/)[1]);
+  const bands = [...big.querySelectorAll('.part-band')];
+  assert.equal(bands.length, sides, 'полоса нарисована на каждой стороне с кромкой');
+  const rect = big.querySelector('svg rect:not(.part-band)');
+  const box = ['x', 'y', 'width', 'height'].map(name => Number(rect.getAttribute(name)));
+  const geometry = new Set();
+  for (const band of bands) {
+    const x = Number(band.getAttribute('x')), y = Number(band.getAttribute('y'));
+    const w = Number(band.getAttribute('width')), h = Number(band.getAttribute('height'));
+    assert.ok(x >= box[0] - 0.01 && y >= box[1] - 0.01
+      && x + w <= box[0] + box[2] + 0.01 && y + h <= box[1] + box[3] + 0.01,
+      `полоса «${band.dataset.edgeSide}» лежит внутри контура детали`);
+    assert.ok(band.dataset.edgeSide, 'полоса знает свою сторону');
+    assert.match(band.querySelector('title').textContent, /^Кромка: /, 'у полосы есть подпись');
+    geometry.add([x, y, w, h].join(':'));
+  }
+  assert.equal(geometry.size, bands.length, 'полосы лежат на разных гранях, а не друг на друге');
+  // В ленте подпись короткая — только число сторон, без перечисления.
+  const stripCard = host.querySelector('.parts-strip .part-card');
+  assert.match(stripCard.querySelector('.part-edge').textContent, /^(Кромка: \d+ сторон(?:а|ы)?|Без кромки)$/);
+  assert.ok(stripCard.querySelectorAll('.part-band').length > 0, 'кромку видно и на мелкой схеме');
+  big.dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal(host.classList.contains('has-selection'), false, 'чертёж свёрнут обратно');
 });
 
 assert.equal(typeof app, 'object');

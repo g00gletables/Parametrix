@@ -446,7 +446,7 @@ function computeBanding(instances, edgeThickness) {
 }
 
 // «1 правка», «2 правки», «5 правок»: по-русски окончание зависит от последней цифры.
-function pluralRu(count, one, few, many) {
+export function pluralRu(count, one, few, many) {
   const tens = Math.abs(count) % 100, last = tens % 10;
   if (tens > 10 && tens < 20) return many;
   if (last === 1) return one;

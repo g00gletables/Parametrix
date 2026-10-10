@@ -1,4 +1,4 @@
-import { DEFAULT_PROJECT, PRODUCT_TEMPLATES, BACK_PANELS, getTemplate, calculate, exportCsv } from '/src/engine.js';
+import { DEFAULT_PROJECT, PRODUCT_TEMPLATES, BACK_PANELS, getTemplate, calculate, exportCsv, pluralRu } from '/src/engine.js';
 import { canCalculate } from '/src/license.js';
 import { VIEW_PRESETS, buildScene, cameraPosition } from '/src/viewer.js';
 
@@ -287,8 +287,38 @@ function renderPartsDrawing(r) {
     const maxRectW=large?660:190, maxRectH=large?340:58;
     const rectW=Math.min(maxRectW,maxRectH/ratio);
     const rectH=rectW*ratio;
-    const x=(rw-rectW)/2,y=(rh-rectH)/2,qty=p.quantity>1?` × ${p.quantity}`:'',edge=p.edge?.length?`Кромка: ${p.edge.join(', ')}`:'Без кромки';
-    return `<button class="part-card ${large?'expanded':''}" data-part-id="${p.id}" type="button" aria-pressed="${large}"><svg viewBox="0 0 ${rw} ${rh}" preserveAspectRatio="xMidYMid meet" aria-label="${p.name}"><rect x="${x}" y="${y}" width="${rectW}" height="${rectH}" rx="3" fill="#e1e4e7" stroke="#6e757d" stroke-width="${large?2:1}"/><text x="${rw/2}" y="${Math.max(18,y-12)}" text-anchor="middle" class="drawing-dim">${p.length} × ${p.width} мм</text></svg><div class="part-name">${p.name}${qty}</div><div class="part-edge">${edge}</div></button>`;
+    const x=(rw-rectW)/2,y=(rh-rectH)/2,qty=p.quantity>1?` × ${p.quantity}`:'';
+    const sides = p.edge ?? [];
+    const sideCount = sides.length;
+    const sideWord = pluralRu(sideCount, 'сторона', 'стороны', 'сторон');
+    const edge = sideCount ? `Кромка: ${sideCount} ${sideWord}` : 'Без кромки';
+    // В развёрнутом чертеже подписываем всё, что применено к детали: размер, стороны кромки
+    // и правила, по которым деталь посчитана.
+    const edgeFull = sideCount
+      ? `Кромка: ${sideCount} ${sideWord} (${sides.map(side => EDGE_LABELS[side] || side).join(', ')})`
+      : 'Кромка не нужна: торцы закрыты смежными деталями';
+    const ruleCount = p.trace?.length ?? 0;
+    const rules = ruleCount ? `${ruleCount} ${pluralRu(ruleCount, 'правило', 'правила', 'правил')}: ${p.trace.join(', ')}` : '';
+    // Кромку рисуем полосой на той грани контура, которая окромлена: по осям детали видно,
+    // какая сторона куда выходит. Полоса лежит внутри детали — так же, как в объёмной модели.
+    const bandSize = large ? 10 : 4;
+    const bands = (p.edges ?? []).filter(item => sides.includes(item.side)).map(item => {
+      const negative = item.direction.startsWith('-');
+      const border = item.axis === p.lengthAxis ? (negative ? 'left' : 'right')
+        // По вертикали ось Y переворачиваем: в модели +Y — это вверх, а в рисунке вверх — меньшая y.
+        : item.axis === p.widthAxis ? ((item.axis === 'y' ? !negative : negative) ? 'top' : 'bottom')
+        : null;
+      if (!border) return '';
+      const geometry = {
+        left: { x, y, width: bandSize, height: rectH },
+        right: { x: x + rectW - bandSize, y, width: bandSize, height: rectH },
+        top: { x, y, width: rectW, height: bandSize },
+        bottom: { x, y: y + rectH - bandSize, width: rectW, height: bandSize }
+      }[border];
+      const label = EDGE_LABELS[item.side] || item.side;
+      return `<rect class="part-band" data-edge-side="${item.side}" x="${geometry.x}" y="${geometry.y}" width="${geometry.width}" height="${geometry.height}" fill="#b08968"><title>Кромка: ${label}</title></rect>`;
+    }).join('');
+    return `<button class="part-card ${large?'expanded':''}" data-part-id="${p.id}" type="button" aria-pressed="${large}"><svg viewBox="0 0 ${rw} ${rh}" preserveAspectRatio="xMidYMid meet" aria-label="${p.name}"><rect x="${x}" y="${y}" width="${rectW}" height="${rectH}" rx="3" fill="#e1e4e7" stroke="#6e757d" stroke-width="${large?2:1}"/>${bands}<text x="${rw/2}" y="${Math.max(18,y-12)}" text-anchor="middle" class="drawing-dim">${p.length} × ${p.width} мм</text></svg><div class="part-name">${p.name}${qty}</div>${large?`<div class="part-size">${p.length} × ${p.width} × ${p.thickness} мм</div>`:''}<div class="part-edge">${large?edgeFull:edge}</div>${large&&rules?`<div class="part-rules">${rules}</div>`:''}</button>`;
   };
   // Развёрнутый чертёж занимает место, освободившееся после объёмной модели. Остальные карточки
   // остаются той же лентой, что и при объёмной визуализации: тот же вид и та же прокрутка.
