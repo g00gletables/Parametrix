@@ -44,7 +44,7 @@ function renderDynamicControls() {
     if ((project.parameters.shelfHeights || []).length !== count) project.parameters.shelfHeights = [];
     host.innerHTML = Array.from({ length: count }, (_, i) => `<label>Полка ${i + 1}, мм<input type="number" data-shelf-index="${i}" min="1" step="1" placeholder="авто"></label>`).join('');
   }
-  const placed = (result.assembly?.instances || []).filter(i => i.partId === 'shelf').sort((a, b) => a.position.y - b.position.y);
+  const placed = (result.assembly?.instances || []).filter(i => i.partId.startsWith('shelf')).sort((a, b) => a.position.y - b.position.y);
   host.querySelectorAll('[data-shelf-index]').forEach(input => {
     if (document.activeElement === input) return;
     const index = Number(input.dataset.shelfIndex);
@@ -53,22 +53,60 @@ function renderDynamicControls() {
     input.value = Number.isFinite(manual) ? manual : auto;
     input.classList.toggle('auto', !Number.isFinite(manual));
   });
+  renderShelfDepthControls(count);
   const mountRow = $('#backMountRow');
   if (mountRow) mountRow.hidden = (project.parameters.backPanel || 'none') === 'none';
   // Способ установки фасада нужен только когда фасады есть.
   const doorMountRow = $('#doorMountRow');
   if (doorMountRow) doorMountRow.hidden = (Number(project.parameters.doors) || 0) === 0;
-  // Глубина полки — тоже только когда полки есть. Поле показывает фактическое значение:
-  // для долей оно рассчитано движком, для режима «своя» взято из параметров.
-  const depthRow = $('#shelfDepthRow');
-  if (depthRow) depthRow.hidden = count === 0;
-  const depthInput = $('[data-param="shelfDepth"]');
-  if (depthInput && document.activeElement !== depthInput && !depthRow?.hidden) {
-    const resolved = result.rules?.shelfDepth ?? project.parameters.shelfDepth;
-    depthInput.value = Number.isFinite(resolved) ? Math.round(resolved) : '';
-    depthInput.classList.toggle('auto', (project.parameters.shelfDepthMode || 'full') !== 'custom');
-  }
 }
+
+// Глубина задаётся для каждой полки отдельно: поле «№» выбирает полку, а режим и значение
+// относятся к выбранному номеру. Пока полка одна, номер всё равно виден — так понятно,
+// что глубина принадлежит полке, а не всему изделию.
+let shelfDepthIndex = 0;
+
+function renderShelfDepthControls(count) {
+  const depthRow = $('#shelfDepthRow');
+  if (!depthRow) return;
+  depthRow.hidden = count === 0;
+  const indexSelect = $('#shelfDepthIndex');
+  if (indexSelect) {
+    if (indexSelect.children.length !== count) {
+      indexSelect.innerHTML = Array.from({ length: count }, (_, i) => `<option value="${i}">${i + 1}</option>`).join('');
+      // Глубины удалённых полок не должны продолжать влиять на расчёт.
+      for (const key of ['shelfDepthModes', 'shelfDepths']) if (Array.isArray(project.parameters[key])) project.parameters[key].length = count;
+    }
+    if (shelfDepthIndex > count - 1) shelfDepthIndex = Math.max(0, count - 1);
+    indexSelect.value = String(shelfDepthIndex);
+    indexSelect.disabled = count < 2;
+  }
+  if (depthRow.hidden) return;
+  const modeInput = $('[data-param="shelfDepthMode"]');
+  const depthInput = $('[data-param="shelfDepth"]');
+  const i = shelfDepthIndex;
+  const mode = project.parameters.shelfDepthModes?.[i] ?? project.parameters.shelfDepthMode ?? 'full';
+  if (modeInput && document.activeElement !== modeInput) modeInput.value = mode;
+  if (depthInput && document.activeElement !== depthInput) {
+    // Для долей значение рассчитано движком, для режима «своя» взято из параметров.
+    // Для долей значение рассчитано движком, для режима «своя» взято из параметров.
+    const resolved = mode === 'custom'
+      ? (Number.isFinite(Number(project.parameters.shelfDepths?.[i])) ? project.parameters.shelfDepths[i] : project.parameters.shelfDepth)
+      : (result.rules?.shelfDepths?.[i] ?? result.rules?.shelfDepth ?? project.parameters.shelfDepth);
+    const value = Number(resolved);
+    depthInput.value = resolved === null || resolved === undefined || resolved === '' || !Number.isFinite(value) ? '' : Math.round(value);
+    depthInput.classList.toggle('auto', mode !== 'custom');
+  }
+  const valueRow = $('#shelfDepthValueRow');
+  if (valueRow) valueRow.hidden = mode !== 'custom';
+  const indexLabel = $('.shelf-no');
+  if (indexLabel) indexLabel.title = count > 1 ? `Глубина задаётся для полки ${i + 1} из ${count}` : 'Глубина задаётся для каждой полки отдельно';
+}
+// Смена номера полки переключает редактор на её глубину.
+$('#shelfDepthIndex').addEventListener('change', e => {
+  shelfDepthIndex = Number(e.target.value) || 0;
+  renderShelfDepthControls(Number(project.parameters.shelfCount) || 0);
+});
 
 // Пока ввод некорректен, спецификацию не очищаем: оператор видит последний годный расчёт
 // и сообщение об ошибке, а не пустую таблицу.
@@ -111,7 +149,8 @@ function recalculate() {
 function readInputs(event) {
   // Ручной ввод глубины полки сам переводит режим в «своя»: пресеты остаются пресетами.
   if (event?.target?.dataset?.param === 'shelfDepth') {
-    project.parameters.shelfDepthMode = 'custom';
+    project.parameters.shelfDepthModes ??= [];
+    project.parameters.shelfDepthModes[shelfDepthIndex] = 'custom';
     const modeSelect = $('[data-param="shelfDepthMode"]');
     if (modeSelect) modeSelect.value = 'custom';
   }
@@ -120,7 +159,14 @@ function readInputs(event) {
     if (key === 'template') return;
     if (input.type === 'checkbox') project.parameters[key] = input.checked;
     // Пустая «своя» глубина — это «значение не задано», а не ноль: ошибку не показываем.
-    else if (key === 'shelfDepth') project.parameters[key] = input.value === '' ? null : Number(input.value);
+    else if (key === 'shelfDepth') {
+      project.parameters.shelfDepths ??= [];
+      project.parameters.shelfDepths[shelfDepthIndex] = input.value === '' ? null : Number(input.value);
+    }
+    else if (key === 'shelfDepthMode') {
+      project.parameters.shelfDepthModes ??= [];
+      project.parameters.shelfDepthModes[shelfDepthIndex] = input.value;
+    }
     else if (input.tagName === 'SELECT') {
       const value = input.value;
       project.parameters[key] = value === 'true' ? true : value === 'false' ? false : (value !== '' && Number.isFinite(Number(value)) ? Number(value) : value);
@@ -328,4 +374,20 @@ function init3D(){
   });
 }
 function animate(){if(!renderer||!scene||!camera)return;requestAnimationFrame(animate);renderer.render(scene,camera);}
+// Служебный элемент хостинга id="nl-badge-frame" появляется один раз при старте страницы:
+// убираем его сразу, если он уже в разметке, иначе дожидаемся первого появления наблюдателем.
+(function removeBadgeFrame() {
+  const ID = 'nl-badge-frame';
+  const drop = () => {
+    const node = window.document.getElementById(ID);
+    if (!node) return false;
+    node.remove();
+    return true;
+  };
+  if (drop()) return;
+  // Одноразовый наблюдатель: дожидается первого появления элемента, убирает его и отключается.
+  const observer = new MutationObserver(() => { if (drop()) observer.disconnect(); });
+  observer.observe(window.document.documentElement || window.document.body, { childList: true, subtree: true });
+})();
+
 renderInputs();syncTemplateRule();renderResult();init3D();

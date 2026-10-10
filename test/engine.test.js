@@ -827,7 +827,7 @@ test('SD-01: глубина полки задаётся от задней сте
   assert.deepEqual(partById(half, 'shelf').edge, ['front', 'back']);
   assert.equal(partById(half, 'shelf').width, 221, '225 − 2·2 мм кромки спереди и сзади');
   assert.equal(half.rules.shelfDepth, 225);
-  assert.equal(half.rules.shelfDepthMode, 'half');
+  assert.equal(half.rules.shelfDepthModes[0], 'half');
 });
 
 test('SD-02: своя глубина полки берётся из параметров и проверяется', () => {
@@ -872,6 +872,61 @@ test('SD-04: глубина полки не меняет высоты и не л
     for (const s of shelves) assert.ok(s.size.z > 0, mode);
   }
   assert.equal(calculate(project({ shelfCount: 0, shelfDepthMode: 'half' })).parts.some(p => p.id === 'shelf'), false);
+});
+
+test('SD-05: глубина задаётся для каждой полки отдельно', () => {
+  const r = calculate(project({ shelfCount: 3, shelfDepthModes: ['full', 'custom', 'half'], shelfDepths: [null, 300, null] }));
+  assert.equal(r.valid, true, r.warnings.map(w => w.message).join(' | '));
+  assert.deepEqual(r.rules.shelfDepths, [450, 300, 225], 'у каждой полки своя глубина');
+  assert.deepEqual(r.rules.shelfDepthModes, ['full', 'custom', 'half']);
+  assert.equal(instanceById(r, 'shelf-1').size.z, 450);
+  assert.equal(instanceById(r, 'shelf-2').size.z, 300);
+  assert.equal(instanceById(r, 'shelf-3').size.z, 225);
+  // Отсчёт у всех один — от задней плоскости внутреннего пространства.
+  for (const i of [1, 2, 3]) {
+    const shelf = instanceById(r, `shelf-${i}`);
+    assert.equal(shelf.position.z - shelf.size.z / 2, -225, `полка ${i} начинается сзади`);
+  }
+  // Полки разной глубины — разные позиции спецификации, а не одна усреднённая.
+  const rows = r.parts.filter(p => p.id.startsWith('shelf'));
+  assert.equal(rows.length, 3, 'три разные глубины — три позиции');
+  assert.deepEqual(rows.map(p => p.width), [446, 296, 221], '450 − 4, 300 − 4, 225 − 4 мм кромки');
+  assert.deepEqual(rows.map(p => p.quantity), [1, 1, 1]);
+  // Одинаковая глубина по-прежнему сворачивается в одну позицию.
+  const same = calculate(project({ shelfCount: 2, shelfDepthModes: ['half', 'half'] }));
+  const sameRows = same.parts.filter(p => p.id.startsWith('shelf'));
+  assert.equal(sameRows.length, 1, 'две одинаковые полки — одна позиция');
+  assert.equal(sameRows[0].quantity, 2);
+  // Общее значение действует на все полки, пока своему номеру не задано своё.
+  assert.deepEqual(calculate(project({ shelfCount: 2, shelfDepthMode: 'third' })).rules.shelfDepths, [150, 150]);
+  assert.deepEqual(calculate(project({ shelfCount: 2, shelfDepthMode: 'third', shelfDepthModes: ['full'] })).rules.shelfDepths, [450, 150]);
+  // Значения полок, которых больше нет, расчёт не портят.
+  const trimmed = calculate(project({ shelfCount: 1, shelfDepthModes: ['full', 'custom'], shelfDepths: [null, 900] }));
+  assert.equal(trimmed.valid, true, 'лишние значения игнорируются');
+  // Ошибка называет номер полки, к которой относится.
+  const bad = calculate(project({ shelfCount: 2, shelfDepthModes: ['full', 'custom'], shelfDepths: [null, 900] }));
+  assert.equal(bad.valid, false);
+  assert.match(bad.warnings.find(w => w.code === 'SHELF_DEPTH_TOO_BIG').message, /полки 2/);
+});
+
+test('SD-06: съёмная полка упирается в заднюю стенку, но кромится и сзади', () => {
+  const back = { backPanel: 'hardboard', backPanelMount: 'inset' };
+  const removable = calculate(project({ shelfCount: 1, shelfRemovable: true, ...back }));
+  const fixed = calculate(project({ shelfCount: 1, ...back }));
+  const shelfRear = r => { const s = instanceById(r, 'shelf-1'); return s.position.z - s.size.z / 2; };
+  const backFront = r => { const b = instanceById(r, 'back-1'); return b.position.z + b.size.z / 2; };
+  // Дополнительного зазора сзади нет: полка доходит до стенки вплотную.
+  assert.equal(shelfRear(removable), backFront(removable), 'съёмная полка упирается в стенку');
+  assert.equal(shelfRear(fixed), backFront(fixed), 'стационарная тоже');
+  // Зато кромка на заднем торце есть: полка вынимается, торец должен быть закрыт.
+  assert.deepEqual(partById(removable, 'shelf').edge, ['left', 'right', 'front', 'back'], 'съёмную кромят по кругу');
+  assert.deepEqual(partById(fixed, 'shelf').edge, ['front'], 'стационарную сзади закрывает стенка');
+  // Боковой зазор у съёмной полки остаётся: она вынимается вперёд, а не вбок.
+  const gap = removable.rules.removableShelfGap;
+  assert.equal(instanceById(removable, 'shelf-1').size.x, instanceById(fixed, 'shelf-1').size.x - 2 * gap);
+  // Без стенки задний торец у стационарной полки открыт и кромится обеими правилами.
+  const openBack = calculate(project({ shelfCount: 1, backPanel: 'none' }));
+  assert.deepEqual(partById(openBack, 'shelf').edge, ['front', 'back']);
 });
 
 test('DM-01: вкладная дверь считается от проёма с зазором 2 мм по кругу', () => {

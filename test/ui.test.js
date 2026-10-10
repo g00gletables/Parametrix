@@ -13,7 +13,7 @@ register('./helpers/browser-loader.mjs', import.meta.url);
 const html = readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
 const dom = new JSDOM(html, { url: 'http://localhost:3000/', pretendToBeVisual: true });
 const { window } = dom;
-for (const key of ['document', 'HTMLElement', 'Event', 'Node', 'Blob']) globalThis[key] = window[key];
+for (const key of ['document', 'HTMLElement', 'Event', 'Node', 'Blob', 'MutationObserver']) globalThis[key] = window[key];
 globalThis.window = window;
 globalThis.devicePixelRatio = 1;
 globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
@@ -354,6 +354,51 @@ await test('UI-21: глубина полки больше доступной н�
   field.dispatchEvent(new window.Event('input', { bubbles: true }));
   assert.equal($('#status').textContent, '✓ Расчёт корректен');
   assert.equal(depthOf(), 446, 'без своего значения полка снова на всю глубину');
+});
+
+await test('UI-22: глубина задаётся для каждой полки отдельно', () => {
+  setParam('backPanel', 'none');
+  setParam('doors', 0);
+  setParam('shelfCount', 2);
+  const index = $('#shelfDepthIndex');
+  assert.equal(index.children.length, 2, 'у каждой полки свой номер');
+  assert.match($('.shelf-no').textContent, /^\s*№/, 'перед полем глубины стоит подпись №');
+  // Полка 1 — половина глубины, полка 2 — своё значение 300 мм.
+  index.value = '0';
+  index.dispatchEvent(new window.Event('change', { bubbles: true }));
+  setParam('shelfDepthMode', 'half');
+  index.value = '1';
+  index.dispatchEvent(new window.Event('change', { bubbles: true }));
+  setParam('shelfDepthMode', 'custom');
+  assert.equal($('#shelfDepthValueRow').hidden, false, 'своё значение вводится в своём поле');
+  const field = window.document.querySelector('[data-param="shelfDepth"]');
+  field.value = '300';
+  field.dispatchEvent(new window.Event('input', { bubbles: true }));
+  assert.equal($('#status').textContent, '✓ Расчёт корректен');
+  const rows = [...window.document.querySelectorAll('#parts tr')].filter(tr => tr.cells[0].textContent === 'Полка');
+  assert.equal(rows.length, 2, 'разная глубина — две позиции в спецификации');
+  const depths = rows.map(tr => Number(tr.cells[2].textContent.split('×')[1].trim())).sort((a, b) => b - a);
+  assert.deepEqual(depths, [296, 221], '300 − 4 и 225 − 4 мм кромки');
+  // Переключение номера показывает настройки выбранной полки, а не соседней.
+  index.value = '0';
+  index.dispatchEvent(new window.Event('change', { bubbles: true }));
+  assert.equal($('[data-param="shelfDepthMode"]').value, 'half', 'у полки 1 свой режим');
+  assert.equal($('#shelfDepthValueRow').hidden, true, 'своё значение полки 2 к полке 1 не относится');
+  assert.equal(Number(field.value), 225, 'в поле видна глубина полки 1');
+  setParam('shelfCount', 0);
+  assert.equal($('#shelfDepthRow').hidden, true, 'без полок глубину задавать нечего');
+});
+
+await test('UI-23: служебный элемент nl-badge-frame удаляется при появлении', async () => {
+  assert.equal(window.document.getElementById('nl-badge-frame'), null);
+  const badge = window.document.createElement('div');
+  badge.id = 'nl-badge-frame';
+  badge.textContent = 'hosting badge';
+  window.document.body.appendChild(badge);
+  assert.ok(await waitFor(() => window.document.getElementById('nl-badge-frame') === null),
+    'элемент убирается наблюдателем, как только появляется');
+  // Сторонняя разметка приложения при этом не трогается.
+  assert.equal($('#parts').textContent.length > 0, true);
 });
 
 assert.equal(typeof app, 'object');
