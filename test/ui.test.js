@@ -509,9 +509,11 @@ await test('UI-27: сохранённый проект открывается т
 await test('UI-28: развёрнутый чертёж детали не обрезает ленту остальных', () => {
   const host = window.document.querySelector('#partsDrawing');
   const cards = () => [...host.querySelectorAll('[data-part-id]')];
+  const order = () => cards().map(card => card.dataset.partId);
   const total = cards().length;
   assert.ok(total > 3, 'схемы деталей отрисованы');
   assert.equal(host.classList.contains('has-selection'), false, 'по умолчанию показан общий список');
+  const baseline = order();
   cards()[0].dispatchEvent(new window.Event('click', { bubbles: true }));
   assert.equal(host.classList.contains('has-selection'), true, 'чертёж развёрнут');
   const detail = host.querySelector('.part-detail');
@@ -520,7 +522,14 @@ await test('UI-28: развёрнутый чертёж детали не обр�
   assert.equal(detail.querySelector('.part-card').classList.contains('expanded'), true);
   const strip = host.querySelector('.parts-strip');
   assert.ok(strip, 'остальные карточки собраны в отдельную ленту');
-  assert.equal(strip.querySelectorAll('[data-part-id]').length, total - 1, 'остальные детали никуда не делись');
+  // Выбранная деталь остаётся в ленте на своём месте и только помечается: иначе карточки
+  // сдвигаются, под курсором оказывается соседняя и лента «гоняет» их по кругу.
+  assert.equal(strip.querySelectorAll('[data-part-id]').length, total, 'ни одна карточка не пропала');
+  assert.deepEqual([...strip.querySelectorAll('[data-part-id]')].map(c => c.dataset.partId), baseline,
+    'порядок карточек не зависит от выбора');
+  const marked = strip.querySelectorAll('.part-card.selected');
+  assert.equal(marked.length, 1, 'выбранная карточка помечена');
+  assert.equal(marked[0].dataset.partId, baseline[0], 'помечена именно выбранная');
   // Размер подписан на чертеже и в развёрнутой карточке, а в ленте карточки остаются короткими.
   assert.ok(detail.querySelector('.part-size'), 'в развёрнутой карточке размер показан');
   assert.equal(strip.querySelector('.part-size'), null, 'в ленте размер не дублируем');
@@ -600,6 +609,29 @@ await test('UI-31: развёрнутый чертёж подписывает р
   assert.ok(stripCard.querySelectorAll('.part-band').length > 0, 'кромку видно и на мелкой схеме');
   big.dispatchEvent(new window.Event('click', { bubbles: true }));
   assert.equal(host.classList.contains('has-selection'), false, 'чертёж свёрнут обратно');
+});
+
+await test('UI-32: чертёж повторяет расположение детали в изделии', () => {
+  const host = window.document.querySelector('#partsDrawing');
+  const cardOf = name => [...host.querySelectorAll('[data-part-id]')]
+    .find(card => new RegExp(name).test(card.querySelector('.part-name').textContent));
+  const contour = card => {
+    const rect = card.querySelector('svg rect:not(.part-band)');
+    return ['x', 'y', 'width', 'height'].map(name => Number(rect.getAttribute(name)));
+  };
+  // Боковина в изделии стоит: её высота 666 мм больше глубины 446 мм — и на чертеже она выше.
+  const side = cardOf('Боковина левая');
+  const sideBox = contour(side);
+  assert.ok(sideBox[3] > sideBox[2], 'боковина стоит вертикально, а не лежит на боку');
+  // Дно — пласть: ширина по горизонтали, глубина по вертикали.
+  const bottomBox = contour(cardOf('Дно'));
+  assert.ok(bottomBox[2] > bottomBox[3], 'дно на чертеже лежит пластью');
+  // Полосы кромки ложатся на те же грани: низ боковины — внизу чертежа.
+  const low = side.querySelector('.part-band[data-edge-side="bottom"]');
+  assert.ok(low, 'у боковины окромлён низ');
+  assert.ok(Math.abs(Number(low.getAttribute('y')) + Number(low.getAttribute('height')) - (sideBox[1] + sideBox[3])) < 0.01,
+    'полоса низа прижата к нижней границе чертежа');
+  assert.ok(Math.abs(Number(low.getAttribute('width')) - sideBox[2]) < 0.01, 'полоса идёт во всю ширину грани');
 });
 
 assert.equal(typeof app, 'object');

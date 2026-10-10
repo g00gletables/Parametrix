@@ -283,7 +283,13 @@ function renderPartsDrawing(r) {
   viewer?.classList.toggle('has-part-selection', Boolean(selected));
   const cardHtml = (p, large) => {
     const rw=large?800:240, rh=large?480:100;
-    const ratio=Math.max(.08,Math.min(1.5,(Number(p.width)||1)/(Number(p.length)||1)));
+    // Чертим деталь так, как она стоит в изделии: если среди её осей есть высота, она идёт
+    // по вертикали (боковина стоит, а не лежит на боку), иначе по горизонтали — ширина,
+    // а по вертикали — глубина: пласть смотрим сверху.
+    const dimOf = axis => axis === p.lengthAxis ? p.length : axis === p.widthAxis ? p.width : p.thickness;
+    const verticalAxis = p.lengthAxis === 'y' || p.widthAxis === 'y' ? 'y' : p.widthAxis;
+    const horizontalAxis = verticalAxis === p.lengthAxis ? p.widthAxis : p.lengthAxis;
+    const ratio=Math.max(.08,Math.min(1.5,(Number(dimOf(verticalAxis))||1)/(Number(dimOf(horizontalAxis))||1)));
     const maxRectW=large?660:190, maxRectH=large?340:58;
     const rectW=Math.min(maxRectW,maxRectH/ratio);
     const rectH=rectW*ratio;
@@ -304,9 +310,9 @@ function renderPartsDrawing(r) {
     const bandSize = large ? 10 : 4;
     const bands = (p.edges ?? []).filter(item => sides.includes(item.side)).map(item => {
       const negative = item.direction.startsWith('-');
-      const border = item.axis === p.lengthAxis ? (negative ? 'left' : 'right')
+      const border = item.axis === horizontalAxis ? (negative ? 'left' : 'right')
         // По вертикали ось Y переворачиваем: в модели +Y — это вверх, а в рисунке вверх — меньшая y.
-        : item.axis === p.widthAxis ? ((item.axis === 'y' ? !negative : negative) ? 'top' : 'bottom')
+        : item.axis === verticalAxis ? ((item.axis === 'y' ? !negative : negative) ? 'top' : 'bottom')
         : null;
       if (!border) return '';
       const geometry = {
@@ -318,12 +324,14 @@ function renderPartsDrawing(r) {
       const label = EDGE_LABELS[item.side] || item.side;
       return `<rect class="part-band" data-edge-side="${item.side}" x="${geometry.x}" y="${geometry.y}" width="${geometry.width}" height="${geometry.height}" fill="#b08968"><title>Кромка: ${label}</title></rect>`;
     }).join('');
-    return `<button class="part-card ${large?'expanded':''}" data-part-id="${p.id}" type="button" aria-pressed="${large}"><svg viewBox="0 0 ${rw} ${rh}" preserveAspectRatio="xMidYMid meet" aria-label="${p.name}"><rect x="${x}" y="${y}" width="${rectW}" height="${rectH}" rx="3" fill="#e1e4e7" stroke="#6e757d" stroke-width="${large?2:1}"/>${bands}<text x="${rw/2}" y="${Math.max(18,y-12)}" text-anchor="middle" class="drawing-dim">${p.length} × ${p.width} мм</text></svg><div class="part-name">${p.name}${qty}</div>${large?`<div class="part-size">${p.length} × ${p.width} × ${p.thickness} мм</div>`:''}<div class="part-edge">${large?edgeFull:edge}</div>${large&&rules?`<div class="part-rules">${rules}</div>`:''}</button>`;
+    const marked = !large && p.id === selectedPartId ? ' selected' : '';
+    return `<button class="part-card${large?' expanded':''}${marked}" data-part-id="${p.id}" type="button" aria-pressed="${large}"><svg viewBox="0 0 ${rw} ${rh}" preserveAspectRatio="xMidYMid meet" aria-label="${p.name}"><rect x="${x}" y="${y}" width="${rectW}" height="${rectH}" rx="3" fill="#e1e4e7" stroke="#6e757d" stroke-width="${large?2:1}"/>${bands}<text x="${rw/2}" y="${Math.max(18,y-12)}" text-anchor="middle" class="drawing-dim">${p.length} × ${p.width} мм</text></svg><div class="part-name">${p.name}${qty}</div>${large?`<div class="part-size">${p.length} × ${p.width} × ${p.thickness} мм</div>`:''}<div class="part-edge">${large?edgeFull:edge}</div>${large&&rules?`<div class="part-rules">${rules}</div>`:''}</button>`;
   };
-  // Развёрнутый чертёж занимает место, освободившееся после объёмной модели. Остальные карточки
-  // остаются той же лентой, что и при объёмной визуализации: тот же вид и та же прокрутка.
+  // Развёрнутый чертёж занимает место, освободившееся после объёмной модели. Лента при этом
+  // остаётся прежней и в том же порядке: выбранная деталь из неё не уходит, а только помечается,
+  // иначе карточки сдвигаются и под курсором оказывается соседняя деталь.
   host.innerHTML = selected
-    ? `<div class="part-detail">${cardHtml(selected, true)}</div><div class="parts-strip">${r.parts.filter(p => p.id !== selectedPartId).map(p => cardHtml(p, false)).join('')}</div>`
+    ? `<div class="part-detail">${cardHtml(selected, true)}</div><div class="parts-strip">${r.parts.map(p => cardHtml(p, false)).join('')}</div>`
     : r.parts.map(p => cardHtml(p, false)).join('');
   host.querySelectorAll('[data-part-id]').forEach(node => node.addEventListener('click', () => {
     selectedPartId=selectedPartId===node.dataset.partId?null:node.dataset.partId;
