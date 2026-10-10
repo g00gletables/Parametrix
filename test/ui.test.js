@@ -138,7 +138,7 @@ await test('UI-09: задняя стенка появляется в специ�
   // У оргалита чекбоксы кромки недоступны: материал её не держит.
   assert.equal(boxOf('Задняя стенка (оргалит)', 'left').disabled, true);
   assert.equal(boxOf('Задняя стенка (оргалит)', 'left').checked, false);
-  assert.equal($('#backMountRow').hidden, false, 'появился выбор способа установки');
+  assert.equal($('#backMountRow').hidden, true, 'оргалит ставят только в нахлёст — выбора установки нет');
 });
 
 await test('UI-11: высота каждой полки задаётся отдельно и применяется сразу', () => {
@@ -177,12 +177,19 @@ await test('UI-13: свесы столешницы задаются отдель
 });
 
 await test('UI-14: установка стенки внутрь корпуса укорачивает полку', () => {
+  // Внутрь ставят ЛДСП: оргалит такого варианта не допускает.
+  setParam('backPanel', 'body');
+  assert.equal($('#backMountRow').hidden, false, 'для ЛДСП способ установки выбирают');
   const mount = window.document.querySelector('[data-param="backPanelMount"]');
   mount.value = 'inset';
   mount.dispatchEvent(new window.Event('change', { bubbles: true }));
-  assert.equal(sizeOf('Полка'), '868 × 443', 'полка упирается в стенку: 450 − 5 − 2 мм кромки спереди');
+  assert.equal(sizeOf('Полка'), '868 × 432', 'полка упирается в стенку: 450 − 16 − 2 мм кромки спереди');
   assert.equal(sizeOf('Столешница'), '936 × 476', 'свесы от способа установки стенки не зависят');
   assert.equal(boxOf('Боковина левая', 'back').checked, true, 'задний торец боковины снова открыт');
+  // Для оргалита строку установки скрываем, а недоступный вариант приводим к нахлёсту.
+  setParam('backPanel', 'hardboard');
+  assert.equal($('#backMountRow').hidden, true, 'оргалит — только в нахлёст');
+  assert.equal(mount.value, 'overlay', 'недоступный варианта приводится к единственно возможному');
 });
 
 let lastPayload = null;

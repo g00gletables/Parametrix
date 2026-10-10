@@ -1,4 +1,4 @@
-import { DEFAULT_PROJECT, PRODUCT_TEMPLATES, getTemplate, calculate, exportCsv } from '/src/engine.js';
+import { DEFAULT_PROJECT, PRODUCT_TEMPLATES, BACK_PANELS, getTemplate, calculate, exportCsv } from '/src/engine.js';
 import { canCalculate } from '/src/license.js';
 import { VIEW_PRESETS, buildScene, cameraPosition } from '/src/viewer.js';
 
@@ -54,8 +54,19 @@ function renderDynamicControls() {
     input.classList.toggle('auto', !Number.isFinite(manual));
   });
   renderShelfDepthControls(count);
+  // Способ установки нужен, только когда он есть: оргалит ставят только в нахлёст,
+  // поэтому для него строки установки не показываем вовсе.
   const mountRow = $('#backMountRow');
-  if (mountRow) mountRow.hidden = (project.parameters.backPanel || 'none') === 'none';
+  const panel = BACK_PANELS[project.parameters.backPanel || 'none'];
+  const mounts = panel?.mounts ?? [];
+  const hasPanel = (panel?.thickness ?? 0) !== 0;
+  if (mountRow) mountRow.hidden = !hasPanel || mounts.length < 2;
+  // Старый проект мог хранить недоступный материалу вариант — приводим его к единственному.
+  if (hasPanel && !mounts.includes(project.parameters.backPanelMount)) {
+    project.parameters.backPanelMount = mounts[0];
+    const mountInput = $('[data-param="backPanelMount"]');
+    if (mountInput) mountInput.value = mounts[0];
+  }
   // Способ установки фасада нужен только когда фасады есть.
   const doorMountRow = $('#doorMountRow');
   if (doorMountRow) doorMountRow.hidden = (Number(project.parameters.doors) || 0) === 0;
@@ -374,6 +385,20 @@ function init3D(){
   });
 }
 function animate(){if(!renderer||!scene||!camera)return;requestAnimationFrame(animate);renderer.render(scene,camera);}
+// Боковые панели не должны быть выше блока визуализации: иначе под списком деталей остаётся
+// пустое место и спецификация уезжает вниз. Высоту панелей держим равной высоте визуализации,
+// внутри они прокручиваются сами.
+function syncPanelHeight() {
+  const viewer = $('.viewer');
+  if (!viewer) return;
+  const height = Math.round(viewer.getBoundingClientRect().height);
+  if (!(height > 0)) return;
+  document.documentElement.style.setProperty('--panel-height', `${height}px`);
+}
+const viewerEl = $('.viewer');
+syncPanelHeight();
+window.addEventListener('resize', syncPanelHeight);
+if (viewerEl && typeof ResizeObserver === 'function') new ResizeObserver(syncPanelHeight).observe(viewerEl);
 // Служебный элемент хостинга id="nl-badge-frame" появляется один раз при старте страницы:
 // убираем его сразу, если он уже в разметке, иначе дожидаемся первого появления наблюдателем.
 (function removeBadgeFrame() {

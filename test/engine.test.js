@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_PROJECT, PRODUCT_TEMPLATES, getTemplate, validateInput, calculate, exportCsv } from '../src/engine.js';
+import { DEFAULT_PROJECT, PRODUCT_TEMPLATES, BACK_PANELS, backMountFor, getTemplate, validateInput, calculate, exportCsv } from '../src/engine.js';
 
 const project = (overrides = {}, template = DEFAULT_PROJECT.template) => ({
   ...structuredClone(DEFAULT_PROJECT),
@@ -728,17 +728,26 @@ test('BP-03: изделие остаётся в заданной глубине 
     const inset = calculate(project({ backPanel: material, backPanelMount: 'inset' }));
     const none = calculate(project({ backPanel: 'none' }));
     const tb = overlay.rules.backPanelThickness;
+    // Оргалит внутрь корпуса не ставят: установка приводится к единственно возможной.
+    const allowsInset = BACK_PANELS[material].mounts.includes('inset');
+    assert.equal(inset.rules.backPanelMount, allowsInset ? 'inset' : 'overlay', `${material}: установка по материалу`);
+    assert.equal(backMountFor(BACK_PANELS[material], 'inset'), allowsInset ? 'inset' : 'overlay');
     // Толщину берём из результата: у варианта «тот же материал» она равна толщине корпуса.
     assert.equal(overlay.overall.depth, 450, `нахлёст ${material}: габарит не меняется`);
     assert.equal(inset.overall.depth, 450, `внутрь ${material}: габарит не меняется`);
     assert.equal(none.overall.depth, 450);
     // Меняется только корпус: в нахлёст стенка забирает задние tb мм, внутри — нет.
     assert.equal(overlay.rules.carcassDepth, 450 - tb, `нахлёст ${material}`);
-    assert.equal(inset.rules.carcassDepth, 450, `внутрь ${material}`);
+    assert.equal(inset.rules.carcassDepth, allowsInset ? 450 : 450 - tb, `внутрь ${material}`);
     assert.equal(none.rules.carcassDepth, 450);
   }
   assert.equal(calculate(project({ backPanel: 'body' })).rules.backPanelThickness, 16);
   assert.equal(calculate(project({ backPanel: 'hardboard' })).rules.backPanelThickness, 5);
+  // Недоступный материалу вариант не молчит: расчёт идёт в нахлёст и говорит об этом.
+  const forced = calculate(project({ backPanel: 'hardboard', backPanelMount: 'inset' }));
+  assert.equal(forced.valid, true);
+  assert.ok(forced.warnings.some(w => w.code === 'BACK_MOUNT_NOT_SUPPORTED'), forced.warnings.map(w => w.code).join(','));
+  assert.match(forced.warnings.find(w => w.code === 'BACK_MOUNT_NOT_SUPPORTED').message, /нахлёст/);
 });
 
 test('BP-04: неизвестный материал отклоняется, слишком толстая стенка — только для установки внутрь', () => {
@@ -756,8 +765,8 @@ test('BP-04: неизвестный материал отклоняется, с�
 });
 
 test('BP-05: установка внутрь прячет стенку и укорачивает полку на её толщину', () => {
-  const overlay = calculate(project({ backPanel: 'hardboard', shelfCount: 1, backPanelMount: 'overlay' }));
-  const inset = calculate(project({ backPanel: 'hardboard', shelfCount: 1, backPanelMount: 'inset' }));
+  const overlay = calculate(project({ backPanel: 'body', shelfCount: 1, backPanelMount: 'overlay' }));
+  const inset = calculate(project({ backPanel: 'body', shelfCount: 1, backPanelMount: 'inset' }));
   const back = partById(inset, 'back');
   assert.deepEqual(back.edge, [], 'стенка со всех сторон закрыта соседями — кромка не нужна');
   assert.equal(back.length, 768, 'между боковинами');
@@ -768,11 +777,16 @@ test('BP-05: установка внутрь прячет стенку и уко
   const shelfOverlay = partById(overlay, 'shelf').width;
   const shelfInset = partById(inset, 'shelf').width;
   assert.equal(none.rules.shelfDepthAvailable, 450, 'без стенки полка идёт на всю глубину');
-  assert.equal(overlay.rules.shelfDepthAvailable, 445, 'полка упирается в стенку');
-  assert.equal(inset.rules.shelfDepthAvailable, 445, 'при установке внутрь — то же самое');
+  assert.equal(overlay.rules.shelfDepthAvailable, 434, 'полка упирается в стенку');
+  assert.equal(inset.rules.shelfDepthAvailable, 434, 'при установке внутрь — то же самое');
   assert.equal(shelfNone, 446, '450 − 2·2 мм кромки спереди и сзади');
-  assert.equal(shelfOverlay, 443, '445 − 2 мм кромки спереди, сзади закрыто стенкой');
-  assert.equal(shelfInset, 443);
+  assert.equal(shelfOverlay, 432, '434 − 2 мм кромки спереди, сзади закрыто стенкой');
+  assert.equal(shelfInset, 432);
+  // Оргалит внутри корпуса не ставят: полка упирается в него только при установке в нахлёст.
+  const hardboard = calculate(project({ backPanel: 'hardboard', shelfCount: 1 }));
+  assert.equal(hardboard.rules.backPanelMount, 'overlay');
+  assert.equal(hardboard.rules.shelfDepthAvailable, 445, '450 − 5 мм оргалита');
+  assert.equal(partById(hardboard, 'shelf').width, 443);
 });
 
 test('CT-05: столешница накрывает заднюю стенку «в нахлёст» и закрывает её верхний торец', () => {
@@ -847,9 +861,9 @@ test('SD-02: своя глубина полки берётся из параме
 });
 
 test('SD-03: доступная глубина учитывает заднюю стенку и вкладную дверь', () => {
-  const insetBack = calculate(project({ shelfCount: 1, backPanel: 'hardboard', backPanelMount: 'inset' }));
-  assert.equal(insetBack.rules.shelfDepthAvailable, 445, '450 − 5 мм стенки');
-  assert.equal(instanceById(insetBack, 'shelf-1').size.z, 445);
+  const insetBack = calculate(project({ shelfCount: 1, backPanel: 'body', backPanelMount: 'inset' }));
+  assert.equal(insetBack.rules.shelfDepthAvailable, 434, '450 − 16 мм стенки');
+  assert.equal(instanceById(insetBack, 'shelf-1').size.z, 434);
   const insetDoor = calculate(project({ shelfCount: 1, doors: 1, doorMount: 'inset' }));
   assert.equal(insetDoor.rules.shelfDepthAvailable, 434, '450 − 16 мм двери');
   assert.equal(instanceById(insetDoor, 'shelf-1').size.z, 434);
@@ -857,9 +871,9 @@ test('SD-03: доступная глубина учитывает заднюю �
   const shelfFront = instanceById(insetDoor, 'shelf-1').position.z + instanceById(insetDoor, 'shelf-1').size.z / 2;
   const doorBack = instanceById(insetDoor, 'door-1').position.z - instanceById(insetDoor, 'door-1').size.z / 2;
   assert.equal(shelfFront, doorBack);
-  const both = calculate(project({ shelfCount: 1, doors: 1, doorMount: 'inset', backPanel: 'hardboard', backPanelMount: 'inset', shelfDepthMode: 'half' }));
-  assert.equal(both.rules.shelfDepthAvailable, 429, '450 − 5 − 16');
-  assert.equal(instanceById(both, 'shelf-1').size.z, 215, 'половина от 429, округлённая');
+  const both = calculate(project({ shelfCount: 1, doors: 1, doorMount: 'inset', backPanel: 'body', backPanelMount: 'inset', shelfDepthMode: 'half' }));
+  assert.equal(both.rules.shelfDepthAvailable, 418, '450 − 16 − 16');
+  assert.equal(instanceById(both, 'shelf-1').size.z, 209, 'половина от 418, округлённая');
 });
 
 test('SD-04: глубина полки не меняет высоты и не ломает кромку', () => {
@@ -910,7 +924,8 @@ test('SD-05: глубина задаётся для каждой полки от
 });
 
 test('SD-06: съёмная полка упирается в заднюю стенку, но кромится и сзади', () => {
-  const back = { backPanel: 'hardboard', backPanelMount: 'inset' };
+  // Установку внутрь проверяем на ЛДСП: оргалит ставят только в нахлёст.
+  const back = { backPanel: 'body', backPanelMount: 'inset' };
   const removable = calculate(project({ shelfCount: 1, shelfRemovable: true, ...back }));
   const fixed = calculate(project({ shelfCount: 1, ...back }));
   const shelfRear = r => { const s = instanceById(r, 'shelf-1'); return s.position.z - s.size.z / 2; };
@@ -1017,7 +1032,7 @@ test('DM-06: трассировка объясняет установку фас
 });
 
 test('OB-01: изделие остаётся в заданном габарите при любой комплектации', () => {
-  const combos = [{}, { backPanel: 'hardboard' }, { backPanel: 'body' }, { backPanel: 'hardboard', backPanelMount: 'inset' },
+  const combos = [{}, { backPanel: 'hardboard' }, { backPanel: 'body' }, { backPanel: 'body', backPanelMount: 'inset' },
     { doors: 1 }, { doors: 2 }, { doors: 2, doorMount: 'inset' },
     { backPanel: 'hardboard', doors: 2, shelfCount: 2 }, { topOverhangFront: 30, doors: 1 }];
   for (const overrides of combos) {
@@ -1038,11 +1053,13 @@ test('OB-01: изделие остаётся в заданном габарит�
 test('OB-02: корпус уступает место тому, что выступает за него', () => {
   assert.equal(calculate(project()).rules.carcassDepth, 450, 'пустой корпус во всю глубину');
   assert.equal(calculate(project({ backPanel: 'hardboard' })).rules.carcassDepth, 445, 'стенка в нахлёст забирает 5 мм');
-  assert.equal(calculate(project({ backPanel: 'hardboard', backPanelMount: 'inset' })).rules.carcassDepth, 450, 'стенка внутри корпуса');
+  assert.equal(calculate(project({ backPanel: 'hardboard', backPanelMount: 'inset' })).rules.carcassDepth, 445, 'оргалит ставят только в нахлёст');
+  assert.equal(calculate(project({ backPanel: 'body', backPanelMount: 'inset' })).rules.carcassDepth, 450, 'стенка внутри корпуса');
   assert.equal(calculate(project({ doors: 1 })).rules.carcassDepth, 432, 'накладной фасад: 450 − 2 − 16');
   assert.equal(calculate(project({ doors: 1, doorMount: 'inset' })).rules.carcassDepth, 450, 'вкладной фасад сидит в проёме');
   assert.equal(calculate(project({ backPanel: 'hardboard', doors: 2 })).rules.carcassDepth, 427, 'стенка 5 + фасад 18');
-  assert.equal(calculate(project({ backPanel: 'hardboard', backPanelMount: 'inset', doors: 2 })).rules.carcassDepth, 432);
+  assert.equal(calculate(project({ backPanel: 'hardboard', backPanelMount: 'inset', doors: 2 })).rules.carcassDepth, 427, 'оргалит и в нахлёст забирает свои 5 мм');
+  assert.equal(calculate(project({ backPanel: 'body', backPanelMount: 'inset', doors: 2 })).rules.carcassDepth, 432, 'стенка внутри, фасад снаружи');
 });
 
 test('OB-03: глубина меньше суммы выступающих элементов отклоняется', () => {
