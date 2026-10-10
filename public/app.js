@@ -54,6 +54,7 @@ function renderDynamicControls() {
     input.classList.toggle('auto', !Number.isFinite(manual));
   });
   renderShelfDepthControls(count);
+  renderSectionStates();
   // Способ установки нужен, только когда он есть: оргалит ставят только в нахлёст,
   // поэтому для него строки установки не показываем вовсе.
   const mountRow = $('#backMountRow');
@@ -118,6 +119,24 @@ $('#shelfDepthIndex').addEventListener('change', e => {
   shelfDepthIndex = Number(e.target.value) || 0;
   renderShelfDepthControls(Number(project.parameters.shelfCount) || 0);
 });
+
+// Свёрнутый раздел должен говорить, что в нём выбрано: иначе непонятно, стоит ли его раскрывать.
+function renderSectionStates() {
+  const p = project.parameters;
+  const set = (key, text) => { const node = $(`[data-state="${key}"]`); if (node) node.textContent = text; };
+  set('size', `${p.width} × ${p.height} × ${p.depth} · T ${p.thickness}`);
+  const doors = Number(p.doors) || 0;
+  set('doors', doors === 0 ? 'нет' : `${doors} · ${p.doorMount === 'inset' ? 'вкладные' : 'накладные'}`);
+  const shelves = Number(p.shelfCount) || 0;
+  set('shelves', shelves === 0 ? 'нет' : `${shelves} · ${p.shelfRemovable ? 'съёмные' : 'стационарные'}`);
+  const back = BACK_PANELS[p.backPanel || 'none'] ?? BACK_PANELS.none;
+  const backMount = (back.mounts?.length ?? 0) > 1 ? (p.backPanelMount === 'inset' ? 'внутрь' : 'в нахлёст') : '';
+  set('back', (back.thickness ?? 0) === 0 ? 'нет'
+    : `${back.material} ${back.thickness === 'body' ? p.thickness : back.thickness} мм${backMount ? ' · ' + backMount : ''}`);
+  const side = Number(p.topOverhangSide) || 0, front = Number(p.topOverhangFront) || 0;
+  set('top', side || front ? `+${side} / +${front} мм` : 'без свесов');
+  set('edge', `${p.edgeThickness} мм`);
+}
 
 // Пока ввод некорректен, спецификацию не очищаем: оператор видит последний годный расчёт
 // и сообщение об ошибке, а не пустую таблицу.

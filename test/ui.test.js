@@ -427,4 +427,24 @@ await test('UI-24: высота боковых панелей равна выс�
   assert.equal(window.document.querySelector('.workspace').style.height, '700px');
 });
 
+await test('UI-25: разделы параметров свёрнуты, кроме размеров изделия', () => {
+  const sections = [...window.document.querySelectorAll('.left-panel details.subsection')];
+  assert.equal(sections.length, 6, 'все разделы параметров — раскрывающиеся блоки');
+  const title = section => section.querySelector('.subsection-title').childNodes[0].textContent.trim();
+  const opened = sections.filter(section => section.open);
+  assert.equal(opened.length, 1, 'по умолчанию раскрыт один раздел');
+  assert.equal(title(opened[0]), 'Размеры изделия');
+  for (const section of sections) assert.ok(section.querySelector('.section-state'), `у раздела «${title(section)}» нет строки состояния`);
+  // Свёрнутый раздел не выключает свои параметры: движок их по-прежнему видит.
+  setParam('shelfCount', 2);
+  // Полки разной глубины идут разными позициями, поэтому считаем их сумму по количеству.
+  const shelfRows = [...window.document.querySelectorAll('#parts tr')].filter(tr => tr.cells[0].textContent === 'Полка');
+  assert.equal(shelfRows.reduce((sum, tr) => sum + Number(tr.cells[1].textContent), 0), 2, 'полки посчитались, хотя раздел свёрнут');
+  assert.equal($('[data-state="shelves"]').textContent, '2 · стационарные', 'в заголовке видно, что выбрано');
+  setParam('shelfRemovable', 'true');
+  assert.equal($('[data-state="shelves"]').textContent, '2 · съёмные');
+  assert.match($('[data-state="size"]').textContent, /^\d+ × \d+ × \d+ · T \d+$/, 'размеры видны прямо в заголовке');
+  assert.equal($('#status').textContent, '✓ Расчёт корректен');
+});
+
 assert.equal(typeof app, 'object');
