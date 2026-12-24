@@ -1,0 +1,152 @@
+:root{font-family:Inter,Segoe UI,Arial,sans-serif;color:#20252b;background:#f4f5f7;line-height:1.35;--ui-scale:1.15}html{zoom:var(--ui-scale)}*{box-sizing:border-box}body{margin:0;min-width:1080px}.topbar{height:62px;background:#fff;border-bottom:1px solid #dfe3e8;display:flex;align-items:center;justify-content:space-between;padding:0 18px}.brand{display:flex;gap:12px;align-items:center}.brand strong{display:block;font-size:17px}.brand span{display:block;font-size:11px;color:#747b84}.logo-slot{width:72px;height:34px;border:1px dashed #b8bec6;border-radius:5px;display:grid;place-items:center;color:#8a9199;font-size:10px;letter-spacing:.08em}.top-actions{display:flex;gap:7px}.top-actions button,.view-buttons button,#exportCsv{border:1px solid #cfd5dc;background:#fff;border-radius:5px;padding:7px 11px;cursor:pointer}.workspace{display:grid;grid-template-columns:250px minmax(520px,1fr);gap:10px;padding:10px;align-items:stretch}.panel{background:#fff;border:1px solid #dfe3e8;border-radius:7px;box-shadow:0 1px 2px #00000008}/* Сквозная прокрутка: у panels свои полосы прокрутки, но как только панель доходит
+   до своего конца, прокрутка передаётся странице — как у любой обычной колонки. */
+/* Высота строки сетки задаётся блоком визуализации: слоты растягиваются по строке, а панель
+   занимает свой слот целиком (position:absolute) и прокручивается внутри. Так боковые панели
+   получаются ровно по высоте визуализации без всяких замеров в JS. */
+.panel-slot{position:relative;min-height:0}.left-panel,.right-panel{padding:14px;position:absolute;inset:0;overflow-y:auto;overscroll-behavior-y:auto}.panel-title{font-weight:650;font-size:14px;margin-bottom:12px}.small-title{font-size:12px;margin-top:20px;margin-bottom:7px}.left-panel label{display:block;font-size:12px;color:#555d66;margin:9px 0}.left-panel input[type=number],.left-panel select{width:100%;margin-top:4px;border:1px solid #cfd5dc;border-radius:5px;padding:8px;font-size:13px;background:#fff}.check{display:flex!important;align-items:center;gap:7px}.check input{margin:0}#parts.stale{opacity:.5}.hide-hints .hint{display:none}.ui-pref{display:flex;align-items:center;gap:6px;font-size:12px;color:#555d66;margin:10px 0 2px;cursor:pointer}.ui-pref-top{margin:0 0 10px;padding-bottom:9px;border-bottom:1px solid #edf0f2;font-size:11px}.edge-check.disabled{color:#a7aeb6;cursor:not-allowed}.edge-check.disabled input{cursor:not-allowed}.ui-pref input{width:auto;margin:0}.hint{font-size:11px;color:#777f88;margin:18px 0}.hint.compact{margin:5px 0 10px}.subsection{border-top:1px solid #edf0f2;margin-top:14px;padding-top:9px}.subsection-title{font-size:12px;font-weight:650;color:#333a42;margin-bottom:6px;display:flex;align-items:center;gap:7px;cursor:pointer;list-style:none;user-select:none}.subsection-title::-webkit-details-marker{display:none}.subsection-title::before{content:'';flex:0 0 auto;width:0;height:0;border-left:5px solid #9aa2ab;border-top:4px solid transparent;border-bottom:4px solid transparent;transition:transform .12s ease}.subsection[open]>.subsection-title::before{transform:rotate(90deg)}.subsection:not([open])>.subsection-title{margin-bottom:0}.subsection:not([open])>*:not(summary){display:none}.subsection-title:hover{color:#1f242a}.section-state{margin-left:auto;font-weight:400;font-size:11px;color:#7a8188;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.primary{width:100%;border:0;border-radius:5px;background:#252a31;color:#fff;padding:9px;cursor:pointer}/* Доска занимает ВСЮ оставшуюся ширину и рабочую высоту экрана: зазоров вокруг нет.
+   Высота строки сетки задаётся доской, левая панель растягивается по строке (absolute). */
+.viewer{align-self:stretch;justify-self:stretch;min-width:0;overflow:hidden;display:flex;flex-direction:column;height:calc(100dvh - 250px);min-height:460px}.viewer-head{height:58px;padding:10px 12px;border-bottom:1px solid #e5e8eb;display:flex;justify-content:space-between;align-items:center}.viewer-head .panel-title{margin:0}.viewer-head small{font-size:10px;color:#78818a}.view-buttons{display:flex;gap:5px}.view-buttons button{padding:5px 8px;font-size:11px}.view-buttons button.active{background:#e6e9ec;border-color:#a9b1ba;font-weight:650}.edge-toggle{display:flex;align-items:center;gap:5px;font-size:11px;color:#5b636b;padding:0 2px 0 6px;cursor:pointer;user-select:none}.edge-toggle input{margin:0}.viewer #canvas{cursor:grab;touch-action:none}.viewer #canvas:active{cursor:grabbing}.viewer #canvas{flex:1 1 auto;height:auto;min-height:150px;background:#fafbfc;border-bottom:1px solid #e5e8eb}.viewer.has-part-selection #canvas{display:none}.viewer #canvas canvas{display:block;width:100%;height:100%}.drawing-head{font-size:11px;font-weight:650;color:#626a73;padding:9px 12px 5px}.parts-drawing{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:6px;padding:0 10px 8px;flex:0 0 auto;height:auto;max-height:118px;overflow:auto;align-items:start}/* Развёрнутый чертёж детали: крупная схема занимает место, освободившееся после объёмной модели,
+   а остальные карточки остаются ровно той же лентой, что и при объёмной визуализации, — с тем же
+   видом и с той же прокруткой, если все карточки не помещаются. */
+.parts-drawing.has-selection{flex:1 1 auto;min-height:0;max-height:none;display:flex;flex-direction:column;align-items:stretch;gap:8px;overflow:hidden}
+.part-detail{flex:1 1 auto;min-height:0;width:100%;display:flex}
+.part-detail .part-card,.part-detail .part-card.expanded{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;align-items:stretch}
+.part-detail .part-card svg,.part-detail .part-card.expanded svg{height:auto;min-height:0;flex:1 1 auto}
+.parts-strip{flex:0 0 auto;width:100%;display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:6px;align-items:start;max-height:118px;overflow:auto}.viewer.has-part-selection .drawing-head{display:none}.part-card{border:1px solid #e3e6ea;border-radius:5px;background:#fbfcfd;padding:4px;cursor:pointer;text-align:left;width:100%;min-width:0}.parts-drawing:not(.has-selection) .part-card{min-height:74px}.part-card:hover{border-color:#aeb6be;background:#fff}.part-card.selected{border-color:#8d959e;background:#fff;box-shadow:inset 0 0 0 1px #c3cad1}.part-card.expanded{min-height:250px;padding:12px;background:#fff}.part-card svg{display:block;width:100%;height:40px;background:#fff;flex:0 0 auto}.part-card.expanded svg{height:190px}.part-card .part-name{font-size:10px;margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.part-card.expanded .part-name{font-size:15px;font-weight:650;white-space:normal;overflow:visible;text-overflow:clip}.part-edge{font-size:9px;color:#68717a;margin-top:3px}.part-card.expanded .part-edge{font-size:11px;margin-top:6px}.part-card .part-size{font-size:9px;color:#747b84;margin-top:2px}.part-card.expanded .part-size{font-size:12px}.part-rules{font-size:9px;color:#68717a;margin-top:3px}.part-card.expanded .part-rules{font-size:11px;margin-top:4px}.part-band{pointer-events:none}.drawing-dim{font-size:7px;fill:#59616a}.drawing-empty{font-size:10px;color:#8a9199;padding:0 12px 10px}.status{font-size:12px;padding:8px;border-radius:5px;background:#edf7ef;color:#2e6840}.status.error{background:#fff0f0;color:#9b3131}.summary{font-size:12px;margin-top:10px}.summary div{display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #f0f1f2}.warnings{font-size:11px}.warning{padding:7px;background:#fff8e8;border-left:3px solid #d7a62c;margin-bottom:5px}.error{padding:7px;background:#fff0f0;border-left:3px solid #c94a4a;margin-bottom:5px}.shelf-heights{display:grid;gap:2px}.shelf-heights label{margin:4px 0}.shelf-heights input.auto,#shelfDepthRow input.auto{color:#8b929a;background:#fafbfc}#shelfDepthRow{border-left:2px solid #edf0f2;padding-left:8px;margin:8px 0}#shelfDepthRow label{margin:6px 0}#shelfDepthRow .shelf-depth-line{display:flex;gap:8px;align-items:flex-end}#shelfDepthRow .shelf-depth-line>label{flex:1 1 auto;min-width:0;margin:6px 0}#shelfDepthRow .shelf-no{flex:0 0 auto;display:flex;align-items:center;gap:5px;white-space:nowrap}#shelfDepthRow .shelf-no select{width:auto;min-width:54px;margin:0;padding:6px 4px;font-size:12px;text-align:center}.edge-box{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}.edge-check{display:inline-flex;align-items:center;gap:3px;font-size:10px;color:#5b636b;cursor:pointer;user-select:none;white-space:nowrap}.edge-check input{margin:0;cursor:pointer}.edge-check.manual{color:#8a5a2b;font-weight:650}.edge-reset{border:1px solid #d8c3a8;background:#fdf8f1;color:#8a5a2b;border-radius:4px;font-size:10px;padding:2px 6px;cursor:pointer}.edge-reset:hover{background:#f7ead8}tr.has-override td{background:#fffcf6}.dims-changed{border-bottom:1px dotted #b08968;cursor:help}.trace-item{font-size:11px;padding:7px 0;border-bottom:1px solid #edf0f2}.trace-item code{display:block;font-size:10px;color:#6d747c;margin-top:2px}.spec{margin:0 10px 10px;padding:14px}.spec-head{display:flex;justify-content:space-between;align-items:center}.spec-head .panel-title{margin:0}.spec-head small{font-size:10px;color:#777}.table-wrap{overflow:auto}table{width:100%;border-collapse:collapse;font-size:11px}th,td{text-align:left;padding:8px;border-bottom:1px solid #e8eaed}th{font-weight:650;color:#626a73;background:#fafbfc}footer{text-align:center;color:#8b929a;font-size:10px;padding:5px 0 14px}@media(max-width:1150px){body{min-width:0}.workspace{grid-template-columns:220px 1fr}}
+/* ── Режим контура и 2D-редактор (этап 2) ─────────────────────────────────── */
+.mode-toggle{display:flex;gap:6px;margin:9px 0 2px}.mode-toggle button{flex:1;border:1px solid #cfd5dc;background:#fff;border-radius:5px;padding:7px 8px;font-size:12px;cursor:pointer;color:#20252b}.mode-toggle button:hover{border-color:#a9b1ba}
+/* Этап 4: в контурном режиме 3D показывается под планом — компактной полосой
+   с теми же кнопками видов («Сверху» показывает разметку дверей). */
+.viewer.plan-mode #canvas{display:none}
+#contourEditor{flex:1 1 auto;display:flex;flex-direction:column;min-height:220px;background:#fafbfc;border-bottom:1px solid #e5e8eb;overflow:hidden}#contourEditor[hidden]{display:none}
+.ce-toolbar{display:flex;gap:5px;align-items:center;padding:7px 10px;border-bottom:1px solid #e5e8eb;flex-wrap:wrap;flex:0 0 auto}.ce-toolbar button{border:1px solid #cfd5dc;background:#fff;border-radius:5px;padding:4px 9px;font-size:11px;cursor:pointer}.ce-toolbar button:hover{border-color:#a9b1ba}.ce-toolbar button.active{background:#e6e9ec;border-color:#a9b1ba;font-weight:650}.ce-sep{flex:0 0 10px}.ce-presets{font-size:11px;color:#5b636b;display:flex;gap:4px;align-items:center;flex-wrap:wrap}
+#contourEditor svg{flex:1 1 auto;width:100%;min-height:0;display:block}#contourEditor svg.ce-drawing{cursor:crosshair}#contourEditor svg.ce-pairing{cursor:cell}
+.ce-hint{font-size:10px;color:#78818a;padding:5px 10px;border-top:1px solid #edf0f2;flex:0 0 auto}
+.ce-dim{font-size:10px;fill:#59616a}.ce-rbadge{font-size:9px;fill:#8a5a2b;font-weight:650}
+.ce-block{font-size:12px}.ce-block b{display:block;margin-bottom:5px}.ce-empty{color:#7a8188;font-size:11px}
+.ce-row{display:block;font-size:11px;color:#555d66;margin:7px 0}.ce-row input{width:100%;margin-top:3px;border:1px solid #cfd5dc;border-radius:5px;padding:6px 8px;font-size:12px;background:#fff}
+.ce-check{display:flex;align-items:flex-start;gap:6px;font-size:11px;color:#555d66;margin:6px 0;cursor:pointer}.ce-check input{margin:1px 0 0}
+.ce-sub{font-size:11px;font-weight:650;color:#333a42;margin:10px 0 3px}
+.ce-add{border:1px solid #cfd5dc;background:#fff;border-radius:5px;padding:5px 9px;font-size:11px;cursor:pointer;margin:4px 4px 4px 0}.ce-add:hover{border-color:#a9b1ba}
+.ce-mini{border:1px solid #d8dde2;background:#fff;border-radius:4px;padding:2px 7px;cursor:pointer;font-size:11px;margin-left:6px}
+.ce-hintline{font-size:10px;color:#78818a;margin:6px 0}
+.ce-error{font-size:11px;padding:7px;background:#fff0f0;border-left:3px solid #c94a4a;margin-bottom:6px}
+.ce-note{font-size:11px;padding:7px;background:#fff8e8;border-left:3px solid #d7a62c;margin-bottom:6px}
+.checkline{display:flex;align-items:flex-start;gap:7px;font-size:12px;color:#3f4852;margin:7px 0;cursor:pointer}.checkline input{margin:2px 0 0;cursor:pointer}
+/* ── Сводка расчёта в левой панели + отчёт о правилах (модалка) ───────────── */
+.calc-block{border:1px solid #e3e6ea;border-radius:6px;padding:10px;background:#fbfcfd;margin-bottom:12px}
+.calc-block .status{margin:0}
+.calc-actions{display:flex;gap:6px;margin-top:10px}
+.calc-actions button{flex:1;border:1px solid #cfd5dc;background:#fff;border-radius:5px;padding:7px 8px;font-size:11px;cursor:pointer}
+.calc-actions button:hover{border-color:#a9b1ba;font-weight:650}
+.quiet{color:#7a8188;font-size:11px}
+#reportModal{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center}
+#reportModal[hidden]{display:none}
+.report-overlay{position:absolute;inset:0;background:rgba(32,37,43,.45)}
+.report-dialog{position:relative;width:min(860px,92vw);max-height:84vh;overflow:auto;background:#fff;border-radius:8px;padding:16px 18px;box-shadow:0 12px 40px rgba(0,0,0,.35)}
+.report-head{display:flex;justify-content:space-between;align-items:center}
+.report-head button{border:1px solid #cfd5dc;background:#fff;border-radius:5px;padding:6px 10px;cursor:pointer;font-size:12px}
+.report-dialog .trace{max-height:44vh;overflow:auto}
+/* hidden-атрибут не должен пробиваться display:flex */
+.edge-toggle[hidden]{display:none}
+/* Видимая подсказка, когда 3D не поднялось (нет three.js / нет WebGL) — вместо пустого холста. */
+.canvas-note{flex:1 1 auto;display:flex;flex-direction:column;gap:8px;justify-content:center;align-items:center;text-align:center;padding:24px;color:#5b636b;font-size:13px}
+.canvas-note b{color:#9b3131}
+.canvas-note code{background:#f0f1f2;border-radius:4px;padding:1px 6px;font-size:12px}
+.canvas-note span{max-width:420px}
+/* ── Обратная связь: предупреждения на виду и ярко-красные ──────────────────── */
+/* Предупреждение видно сразу под сводкой в левой панели — за ним не надо лезть в отчёт.
+   Цвет — ярко-красный, непрозрачный (прозрачность не трогали: сплошной цвет). */
+.warning{padding:8px 10px;background:#e53232;color:#fff;border-left:4px solid #7d0f0f;margin-bottom:6px;font-weight:600;border-radius:3px}
+.warnings .error{padding:8px 10px;background:#b3261e;color:#fff;border-left:4px solid #5c0b06;margin-bottom:6px;font-weight:650;border-radius:3px}
+.status.has-warnings{background:#fdecec;color:#9b1c1c;font-weight:650}
+.warnings.inline{margin-top:10px;font-size:11.5px;line-height:1.45}
+#reportModal .warning,#reportModal .error{border-radius:3px}
+/* ── Крупные кнопки ± у числовых полей ─────────────────────────────────────── */
+.stp{display:inline-flex;gap:2px;flex:0 0 auto}
+.stp-btn{width:26px;height:26px;border:1px solid #cfd5dc;background:#fff;border-radius:5px;cursor:pointer;font-size:15px;line-height:1;color:#20252b;padding:0}
+.stp-btn:hover{border-color:#a9b1ba;background:#f0f1f2}
+.stp-btn:active{background:#e6e9ec}
+.ce-row{display:flex;flex-wrap:wrap;align-items:center;gap:5px}
+.ce-row>span{flex:0 0 auto}
+.ce-row input[type=number]{flex:1 1 84px;width:auto;margin-top:0}
+.ce-row .stp{margin-left:auto}
+.row-step{display:flex;flex-wrap:wrap;align-items:center;gap:5px}
+.row-step>input{flex:1 1 70px;width:auto;margin-top:0}
+.row-step .stp{margin-left:auto}
+/* Кромка в 3D: полосы заметнее — тёмно-коричневый цвет материала задаёт app.js */
+/* Карусель деталей: одна строка, горизонтальная прокрутка колесом (обработчик в app.js) */
+.parts-drawing,.parts-strip{scrollbar-width:thin}
+
+/* Столешница и дно: постоянные настройки начального скелета в левой панели. */
+.setting-group{margin:10px 0 4px;padding:9px 10px;border:1px solid #edf0f2;border-radius:6px;background:#fafbfc}
+.setting-title{font-size:11px;font-weight:650;color:#333a42;margin-bottom:2px}
+.setting-group label{margin:6px 0}
+.setting-group .hint{margin:4px 0 2px}
+
+/* Пресеты форм — контурными иконками, а не текстом. */
+.ce-presets .ce-preset-icon{display:inline-flex;align-items:center;justify-content:center;width:38px;height:28px;padding:2px;border:1px solid #cfd5dc;border-radius:5px;background:#fff;color:#3f4852;cursor:pointer;vertical-align:middle}
+.ce-presets .ce-preset-icon:hover{border-color:#b3541e;color:#b3541e}
+.ce-presets .ce-preset-icon svg{width:100%;height:100%}
+.ce-toolbar button[data-ce-tool][title]{cursor:help}
+
+/* hidden должен работать и на label с авторским display:block. */
+[hidden]{display:none!important}
+
+/* v4: компактные действия и временные сообщения рядом с названием изделия. */
+.topbar{gap:14px}.brand,.top-actions{flex-shrink:0}.top-actions{gap:5px;margin-left:auto}
+.top-actions button{padding:5px 8px;font-size:11px;line-height:1.25}
+.header-notice{flex:1;min-width:0;max-height:48px;overflow:auto;font-size:11px;line-height:1.3;padding:6px 9px;border:1px solid #ecc6c6;border-radius:5px;background:#fff2f2;color:#9b3131}
+.header-notice[data-level="warning"]{background:#fff8e8;border-color:#e7d8ad;color:#805e16}
+
+/* v5: верхняя панель видна и при прокрутке, баннер ведёт к подробностям. */
+.topbar{position:sticky;top:0;z-index:50}
+.header-notice{text-align:left;font-family:inherit;cursor:pointer;box-shadow:0 2px 7px #ac30301c}
+.header-notice:hover{border-color:#bb5353;background:#ffe6e6}
+.header-notice:focus-visible{outline:2px solid #b3541e;outline-offset:2px}
+#inlineWarnings{margin-top:10px;scroll-margin-top:80px;border-radius:4px}
+#inlineWarnings>strong{display:block;margin-bottom:6px}
+#inlineWarnings .quiet{display:block;margin-top:5px}
+@keyframes notice-highlight{0%,45%{box-shadow:0 0 0 4px #efaa5966}100%{box-shadow:0 0 0 0 #efaa5900}}
+.notice-highlight{animation:notice-highlight 1.8s ease-out}
+.shelf-item{margin:10px 0;padding:8px;border:1px solid #ddd2c7;border-radius:5px;background:#fffdfa}
+.shelf-item>summary{font-size:12px;font-weight:650;cursor:pointer;color:#6f5035}
+
+/* v6: описания редактора подчиняются тому же переключателю, что общие подсказки. */
+.hide-hints .ce-hintline,.hide-hints .ce-hint,.hide-hints .ce-empty{display:none!important}
+
+/* Один переключатель 2D/3D всегда занимает крайнее правое место. */
+#viewToggle{flex:0 0 40px;min-width:40px;margin-left:5px}
+
+/* ── v9: ярче панель настроек — разделы различаются цветом, а не оттенком серого ── */
+/* Каждая секция — карточка с цветной полосой слева и насыщенным бейджем состояния. */
+.subsection{border-top:0;border:1px solid #e6e9ee;border-radius:9px;padding:10px 11px;margin-top:10px;background:#fff;box-shadow:0 1px 2px #0000000a}
+.subsection-title{font-size:12.5px;font-weight:700;color:#232a31}
+.section-state{margin-left:auto;font-weight:650;font-size:10.5px;color:#3d444c;background:#eef1f4;border-radius:9px;padding:2px 9px;max-width:56%}
+.subsection:has([data-state="size"]){border-left:4px solid #1e7a46}
+.subsection:has([data-state="size"]) .section-state{background:#ddf2e4;color:#156234}
+.subsection:has([data-state="contour"]){border-left:4px solid #b3541e}
+.subsection:has([data-state="contour"]) .section-state{background:#fbe4d5;color:#8f3c10}
+.subsection:has([data-state="top"]){border-left:4px solid #8a5a2b}
+.subsection:has([data-state="top"]) .section-state{background:#f4e7d7;color:#6f4318}
+.subsection:has([data-state="assembly"]){border-left:4px solid #7d5ba6}
+.subsection:has([data-state="assembly"]) .section-state{background:#ece4f7;color:#5a3f85}
+.subsection:has([data-state="edge"]){border-left:4px solid #0f766e}
+.subsection:has([data-state="edge"]) .section-state{background:#d9efed;color:#0b5f59}
+.subsection:has([data-state="doors"]){border-left:4px solid #b03060}
+.subsection:has([data-state="doors"]) .section-state{background:#fadbe7;color:#8c1f4d}
+.subsection:has([data-state="shelves"]){border-left:4px solid #946200}
+.subsection:has([data-state="shelves"]) .section-state{background:#f7ecd2;color:#6f4a00}
+/* Группы настроек внутри секций: заметная рамка и цветной заголовок. */
+.setting-group{background:#fbf9f6;border:1px solid #e7ded2;border-radius:7px;padding:10px}
+.setting-title{color:#8a5a2b;font-weight:700;font-size:11.5px;text-transform:uppercase;letter-spacing:.03em}
+.setting-group label{color:#4a443c;font-weight:600}
+/* Поля панели доски: выделенный ряд читается ярче. */
+.ce-sub{color:#8f3c10}
+.ce-block>b{color:#232a31;font-size:12.5px}
+.ce-row>span{color:#4a5058}
+/* Бейдж радиуса на доске и кругляши столешницы чуть заметнее. */
+.ce-rbadge{fill:#a05a1c}
+/* Футер прилипает к низу экрана, когда контент короче вьюпорта (ТЗ UI). */
+body{display:flex;flex-direction:column;min-height:100vh}
+body>footer{margin-top:auto;padding-bottom:max(14px,env(safe-area-inset-bottom))}
