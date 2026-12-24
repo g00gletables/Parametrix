@@ -1,0 +1,25 @@
+{
+  "id": "cabinet-base",
+  "name": "Тумбочка",
+  "status": "ready",
+  "order": 1,
+  "rules": {
+    "floorGap": 16,
+    "floorGapRule": "R-001",
+    "edgeThickness": 2,
+    "plinthRecess": 50,
+    "doorGap": 2,
+    "doorGapBetween": 2,
+    "doorStandoff": 2,
+    "doorInsetGap": 2,
+    "removableShelfGap": 2,
+    "shelfTopClearance": 150,
+    "shelfBottomClearance": 100,
+    "maxShelves": 3,
+    "shelfDepthFractions": {
+      "full": 1,
+      "half": 0.5,
+      "third": 0.3333333333
+    }
+  }
+}
