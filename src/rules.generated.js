@@ -16,6 +16,7 @@ export const PRODUCT_TEMPLATES = {
       "doorGapBetween": 2,
       "doorStandoff": 2,
       "doorInsetGap": 2,
+      "minDoorWidth": 100,
       "removableShelfGap": 2,
       "shelfTopClearance": 150,
       "shelfBottomClearance": 100,

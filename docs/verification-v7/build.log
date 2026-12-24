@@ -1,0 +1,11 @@
+
+> parametrix@0.1.0 prebuild
+> node scripts/generate-rules.mjs
+
+Правила собраны: /home/user/project/parametrix/src/rules.generated.js (cabinet-base, reception, doors, wardrobe)
+
+> parametrix@0.1.0 build
+> node scripts/build.mjs
+
+Правила собраны: cabinet-base, reception, doors, wardrobe
+Parametrix build complete: /home/user/project/parametrix/dist

@@ -1,0 +1,1 @@
+PASS V8 browser: same right-aligned 2D/3D button at two viewport widths and all cameras; common and per-edge overhang fields; actual outline/spec changes; explicit zero/inheritance/reset-all; undo/redo/reload; actual internal rounding leaves plinth unchanged for both bottom modes; external rounding still changes plinth; 3D.

@@ -1,0 +1,14 @@
+{
+  "id":"78fa0099-6c8e-427d-8f95-ddd2699d9522","name":"Новая тумба","schemaVersion":1,"rulesVersion":"0.7.0","template":"cabinet-base",
+  "parameters":{"width":800,"height":700,"depth":450,"thickness":16,"floorGap":16,"doors":0,"doorMount":"overlay","shelfCount":0,"shelfRemovable":false,"shelfHeights":[],"shelfDepthMode":"full","shelfDepth":null,"shelfDepthModes":[],"shelfDepths":[],"backPanel":"hardboard","backPanelMount":"overlay","topOverhangSide":0,"topOverhangFront":0,"edgeThickness":2},
+  "edgeOverrides":{},
+  "contour":{
+    "countertop":{"overhang":0,"radii":{"0":300,"1":300},"pairs":[[0,1]],"roundingMode":"tangent"},
+    "frontEdges":[],"openEdges":[],
+    "doors":[{"edge":3,"start":303.4,"end":441,"hinge":"left","anchors":{"end":{"type":"partition","partition":0,"side":"before"}},"kind":"fixed"},{"edge":4,"start":0,"end":450,"hinge":"right","anchors":{"end":{"type":"wall","end":"end"},"start":{"type":"wall","end":"start"}}}],
+    "partitions":[{"edge":3,"offset":449}],
+    "shelves":[{"edge":3,"s0":16,"s1":450,"gap":2,"removable":true,"sectionFit":true,"sectionIndex":0,"heights":[290],"itemSettings":[{"removable":true,"order":0}],"pick":{"x":540.9351191008762,"y":239.50800503687714},"pickSides":[]}],
+    "points":[{"x":0,"y":300},{"x":300,"y":0},{"x":900,"y":0},{"x":900,"y":450},{"x":450,"y":450},{"x":450,"y":900},{"x":0,"y":900}],
+    "frontPanels":false,"backWallEdges":[1,6,0],"backWallOrder":[1,6,0],"edgeRoles":{"1":"back","2":"side","3":"front","4":"front","5":"side","6":"back"},"bevelBackEdges":[0]
+  }
+}

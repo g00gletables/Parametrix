@@ -1,0 +1,196 @@
+{
+  "id": "5732ad26-b189-4dee-829a-bd8d35060799",
+  "name": "Новая тумба",
+  "schemaVersion": 1,
+  "rulesVersion": "0.7.0",
+  "template": "cabinet-base",
+  "parameters": {
+    "width": 800,
+    "height": 700,
+    "depth": 450,
+    "thickness": 16,
+    "floorGap": 16,
+    "doors": 0,
+    "doorMount": "overlay",
+    "shelfCount": 0,
+    "shelfRemovable": false,
+    "shelfHeights": [],
+    "shelfDepthMode": "full",
+    "shelfDepth": null,
+    "shelfDepthModes": [],
+    "shelfDepths": [],
+    "backPanel": "body",
+    "backPanelMount": "overlay",
+    "topOverhangSide": 0,
+    "topOverhangFront": 0,
+    "edgeThickness": 2
+  },
+  "edgeOverrides": {},
+  "contour": {
+    "countertop": {
+      "overhang": 0,
+      "radii": {
+        "0": 255,
+        "1": 255,
+        "6": 158.1,
+        "7": 158.1
+      },
+      "pairs": [
+        [0, 1],
+        [6, 7]
+      ],
+      "edgeOverhangs": {
+        "7": 200
+      },
+      "corners": {},
+      "roundingMode": "tangent"
+    },
+    "frontEdges": [],
+    "openEdges": [],
+    "doors": [],
+    "partitions": [],
+    "shelves": [],
+    "points": [
+      { "x": 0, "y": 254.95097567963927 },
+      { "x": 254.95097567963927, "y": 0 },
+      { "x": 900, "y": 0 },
+      { "x": 900, "y": 450 },
+      { "x": 450, "y": 450 },
+      { "x": 450, "y": 900 },
+      { "x": 158.11388300841898, "y": 900 },
+      { "x": 0, "y": 741.886116991581 }
+    ],
+    "frontPanels": false,
+    "backWallEdges": [1, 0, 6, 7],
+    "backWallOrder": [1, 0, 6, 7],
+    "edgeRoles": {
+      "1": "back",
+      "2": "side",
+      "3": "front",
+      "4": "front",
+      "5": "side",
+      "7": "back"
+    },
+    "bevelBackEdges": [0, 6]
+  },
+  "snapshot": {
+    "generatedAt": "2026-10-17T15:26:12.505Z",
+    "rulesVersion": "0.7.0",
+    "valid": true,
+    "overall": {
+      "width": 1100,
+      "height": 700,
+      "depth": 900
+    },
+    "specification": [
+      {
+        "id": "bottom",
+        "name": "Дно",
+        "quantity": 1,
+        "length": 898,
+        "width": 882,
+        "thickness": 16,
+        "material": "ЛДСП",
+        "edge": ["perimeter"],
+        "overridden": false,
+        "rules": ["RC-001", "R-007", "R-010"]
+      },
+      {
+        "id": "plinth",
+        "name": "Цоколь",
+        "quantity": 1,
+        "length": 796,
+        "width": 780,
+        "thickness": 16,
+        "material": "ЛДСП",
+        "edge": ["perimeter"],
+        "overridden": false,
+        "rules": ["R-015", "R-007", "R-010"]
+      },
+      {
+        "id": "back-g1-join-back-1-ends-back-1",
+        "name": "Стеновая панель",
+        "quantity": 1,
+        "length": 365.099,
+        "width": 666,
+        "thickness": 16,
+        "material": "ЛДСП",
+        "edge": ["left", "right", "bottom"],
+        "overridden": false,
+        "rules": ["RC-008", "R-007", "R-010"]
+      },
+      {
+        "id": "back-g2-join-back-2",
+        "name": "Стеновая панель",
+        "quantity": 1,
+        "length": 649.049,
+        "width": 666,
+        "thickness": 16,
+        "material": "ЛДСП",
+        "edge": ["left", "right", "bottom"],
+        "overridden": false,
+        "rules": ["RC-008", "R-007", "R-010"]
+      },
+      {
+        "id": "panel-g3-join-panel-3",
+        "name": "Панель корпуса",
+        "quantity": 1,
+        "length": 432,
+        "width": 652,
+        "thickness": 16,
+        "material": "ЛДСП",
+        "edge": ["right"],
+        "overridden": false,
+        "rules": ["RC-001", "R-007", "R-010"]
+      },
+      {
+        "id": "panel-g4-join-panel-4",
+        "name": "Панель корпуса",
+        "quantity": 1,
+        "length": 283.259,
+        "width": 652,
+        "thickness": 16,
+        "material": "ЛДСП",
+        "edge": ["left"],
+        "overridden": false,
+        "rules": ["RC-001", "R-007", "R-010"]
+      },
+      {
+        "id": "back-g5-join-back-5",
+        "name": "Стеновая панель",
+        "quantity": 1,
+        "length": 251.607,
+        "width": 666,
+        "thickness": 16,
+        "material": "ЛДСП",
+        "edge": ["left", "right", "bottom"],
+        "overridden": false,
+        "rules": ["RC-008", "R-007", "R-010"]
+      },
+      {
+        "id": "back-g6-join-back-6-ends-back-6",
+        "name": "Стеновая панель",
+        "quantity": 1,
+        "length": 436.023,
+        "width": 666,
+        "thickness": 16,
+        "material": "ЛДСП",
+        "edge": ["left", "right", "bottom"],
+        "overridden": false,
+        "rules": ["RC-008", "R-007", "R-010"]
+      },
+      {
+        "id": "countertop",
+        "name": "Столешница",
+        "quantity": 1,
+        "length": 1096,
+        "width": 896,
+        "thickness": 16,
+        "material": "ЛДСП",
+        "edge": ["perimeter"],
+        "overridden": false,
+        "rules": ["RC-003", "R-007", "R-010"]
+      }
+    ]
+  }
+}

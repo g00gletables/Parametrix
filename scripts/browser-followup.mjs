@@ -1,0 +1,46 @@
+import {chromium} from 'playwright';
+import assert from 'node:assert/strict';
+const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+const page=await browser.newPage({viewport:{width:1550,height:1050}});
+const errors=[];page.on('pageerror',e=>errors.push(e.message));
+await page.goto(process.env.BASE_URL||'http://localhost:3000/');await page.waitForFunction(()=>!!window.__parametrix);
+const proj=()=>page.evaluate(()=>window.__parametrix.getProject());
+const calc=()=>page.evaluate(async()=>{const{calculate}=await import('/src/engine.js');return calculate(window.__parametrix.getProject());});
+const tool=t=>page.evaluate(t=>window.__parametrix.editor().setTool(t),t);
+const click=async(x,y)=>{const p=await page.evaluate(p=>window.__parametrix.editor().worldToClient(p),{x,y});await page.mouse.click(p.x,p.y);};
+const preset=k=>page.locator(`[data-ce-preset="${k}"]`).click();
+await preset('rectangle');await tool('doors');await click(400,450);
+let r=await calc();let d=r.assembly.instances.find(i=>i.name==='Дверь');assert.equal(d.position.y-d.size.y/2,16);assert.equal(d.position.y+d.size.y/2,682);
+await preset('rectangle');await page.locator('#backWallToggle').check();await page.locator('#backWallMaterial').selectOption('body');await page.locator('#backWallMount').selectOption('inset');
+r=await calc();assert.equal(r.assembly.instances.find(i=>i.name==='Задняя стенка').size.x,768);
+await tool('partition');await click(400,450);await tool('shelf');await click(600,200);
+let q=await proj();assert.equal(q.contour.shelves[0].removable,false);
+r=await calc();let sh=r.assembly.instances.find(i=>i.name==='Полка');assert.deepEqual(r.parts.find(p=>p.id===sh.partId).edge,['front']);
+await page.locator('[data-ce-role="shelfType"]').selectOption('removable');q=await proj();assert.equal(q.contour.shelves[0].removable,true);
+r=await calc();sh=r.assembly.instances.find(i=>i.name==='Полка');assert.equal(r.parts.find(p=>p.id===sh.partId).edge.length,4);
+await page.locator('[data-ce-role="shelfType"]').selectOption('fixed');
+await preset('lshape');r=await calc();assert.equal(r.assembly.instances.filter(i=>i.name.startsWith('Задняя')).length,0);
+await tool('backwall');await click(450,0);r=await calc();assert.equal(r.assembly.instances.filter(i=>i.name.startsWith('Задняя')).length,1);
+await click(0,450);assert(await page.locator('#backWallPriorityRow').isVisible());
+await page.locator('#backWallMount').selectOption('overlay');await page.locator('#backWallPriority').selectOption('5');
+r=await calc();let walls=r.assembly.instances.filter(i=>i.name==='Задняя стенка');assert.equal(walls.find(i=>i.edge===5).size.x,900);assert.equal(walls.find(i=>i.edge===0).size.x,884);
+await page.locator('#backWallPriority').selectOption('0');r=await calc();walls=r.assembly.instances.filter(i=>i.name==='Задняя стенка');assert.equal(walls.find(i=>i.edge===0).size.x,900);assert.equal(walls.find(i=>i.edge===5).size.x,884);
+await page.waitForTimeout(400);await page.reload();await page.waitForFunction(()=>!!window.__parametrix);assert.equal((await proj()).contour.backWallOrder[0],0);
+// Convex tangent pair: quarter-circle; compare actual area, not just valid=true.
+await preset('rectangle');await tool('pair');await click(800,450);r=await calc();let top=r.parts.find(p=>p.id==='countertop');assert(Math.abs(top.arcs[0].length-Math.PI*75)<0.2);
+const area=ps=>Math.abs(ps.reduce((a,p,i)=>{const b=ps[(i+1)%ps.length];return a+p.x*b.z-b.x*p.z;},0)/2);
+assert(area(top.polygon)<800*450);assert(area(top.polygon)>800*450-6000);
+await page.locator('#viewToggle').click();await page.waitForTimeout(800);await page.screenshot({path:'/home/user/parametrix-outer-rounded-3d.png'});
+await page.locator('#viewToggle').click();await preset('lshape');await tool('pair');await click(450,450);r=await calc();top=r.parts.find(p=>p.id==='countertop');assert(Math.abs(top.arcs[0].length-Math.PI*75)<0.2);assert(area(top.polygon)>607500);
+await page.screenshot({path:'/home/user/parametrix-inner-rounded-plan.png'});
+// Adjacent angled door + fixed facade, actual miter profiles in both scene and plan.
+await page.evaluate(async()=>{
+ const{PRESETS}=await import('/src/contour-editor.js');const p=window.__parametrix.getProject();
+ p.parameters.backPanel='none';p.parameters.doorMount='overlay';
+ p.contour={points:PRESETS.nookDiagonal(900,900,450,150),frontPanels:true,countertop:{overhang:0},doors:[{edge:2,start:0,end:300}]};
+ document.querySelector('#backWallMount').dispatchEvent(new Event('change',{bubbles:true}));
+});
+r=await calc();assert(r.valid,JSON.stringify(r.warnings));assert(r.parts.filter(p=>p.footprint).length>=2);assert(await page.locator('[data-ce-panelbody]').count()>0);
+await page.screenshot({path:'/home/user/parametrix-angled-joints-plan.png'});
+await page.locator('#viewToggle').click();await page.waitForTimeout(800);await page.screenshot({path:'/home/user/parametrix-angled-joints-3d.png'});
+assert.deepEqual(errors,[]);console.log('PASS follow-up browser: overlay bottom, inset back edging, per-zone fixed/removable shelves, single backwall + cover order + reload, convex/concave quarter arcs, angled profiles in plan/3D.');await browser.close();

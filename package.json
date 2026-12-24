@@ -5,11 +5,28 @@
   "description": "Локальный параметрический конструктор изделий",
   "type": "module",
   "scripts": {
+    "rules": "node scripts/generate-rules.mjs",
+    "prestart": "node scripts/generate-rules.mjs",
     "start": "node index.js",
+    "prebuild": "node scripts/generate-rules.mjs",
     "build": "node scripts/build.mjs",
-    "test": "node --test"
+    "pretest": "node scripts/generate-rules.mjs",
+    "test": "node --test",
+    "test:browser": "node scripts/browser-acceptance.mjs",
+    "test:browser:followup": "node scripts/browser-followup.mjs",
+    "test:browser:v3": "node scripts/browser-v3.mjs",
+    "test:browser:v4": "node scripts/browser-v4.mjs",
+    "test:browser:v5": "node scripts/browser-v5.mjs",
+    "test:browser:v6": "node scripts/browser-v6.mjs",
+    "test:browser:v7": "node scripts/browser-v7.mjs",
+    "test:browser:v8": "node scripts/browser-v8.mjs"
   },
   "dependencies": {
+    "polygon-clipping": "^0.15.7",
     "three": "^0.180.0"
+  },
+  "devDependencies": {
+    "jsdom": "^25.0.1",
+    "playwright": "^1.56.1"
   }
 }
