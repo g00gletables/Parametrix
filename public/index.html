@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Parametrix — параметрический конструктор</title><link rel="stylesheet" href="/styles.css">
+  <title>Parametrix — параметрический конструктор</title><link rel="stylesheet" href="./styles.css">
 </head>
 <body>
 <header class="topbar"><div class="brand"><div class="logo-slot">LOGO</div><div><strong>Parametrix</strong><span>Параметрический конструктор</span></div></div><button type="button" id="headerNotice" class="header-notice" aria-live="polite" aria-atomic="true" title="Перейти к уведомлениям" hidden></button><div class="top-actions"><button id="undoBtn" title="Отменить (Ctrl+Z)" disabled>&#8630; Отменить</button><button id="redoBtn" title="Вернуть (Ctrl+Y)" disabled>&#8631; Вернуть</button><button id="newProject">Новый</button><button id="saveProject">Сохранить</button><button id="loadProject">Открыть</button><input id="fileInput" type="file" accept="application/json" hidden></div></header>
@@ -54,5 +54,5 @@
 <section class="spec panel"><div class="spec-head"><div><div class="panel-title">Спецификация</div><small id="ruleVersion"></small></div></div><div class="table-wrap"><table><thead><tr><th>Деталь</th><th>Кол.</th><th>Размер, мм</th><th>Толщина</th><th>Материал</th><th>Кромка по сторонам</th><th>Правила</th></tr></thead><tbody id="parts"></tbody></table></div><div id="hardwareSection" hidden><div class="panel-title small-title">Фурнитура</div><div class="table-wrap"><table><thead><tr><th>Позиция</th><th>Кол.</th><th>Примечание</th></tr></thead><tbody id="hardware"></tbody></table></div><div class="hint compact">Ведомость фурнитуры: предварительный подбор петель по высоте и оценочной массе полотна (минимум 2). Проверить по каталогу выбранной петли. Сторона петель — из разметки фасадов.</div></div></section>
 <footer>Parametrix · правки v9 — стеновые панели, кругляши столешницы · локальная обработка · <span id="projectVersion"></span></footer>
 <div id="reportModal" hidden><div class="report-overlay" data-report-close></div><div class="report-dialog"><div class="report-head"><div class="panel-title">Отчёт о расчёте</div><button type="button" data-report-close>Закрыть</button></div><div class="summary" id="reportSummary"></div><div class="panel-title small-title">Предупреждения</div><div id="warnings" class="warnings"></div><div class="panel-title small-title">Применённые правила</div><div id="trace" class="trace"></div></div></div>
-<script type="importmap">{"imports":{"three":"/vendor/three.module.js"}}</script><script type="module" src="/app.js"></script>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script><script type="module" src="./app.js"></script>
 </body></html>
