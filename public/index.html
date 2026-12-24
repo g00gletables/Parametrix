@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Parametrix — параметрический конструктор</title><link rel="stylesheet" href="/styles.css">
+  <title>Parametrix — параметрический конструктор</title><link rel="stylesheet" href="./styles.css">
 </head>
 <body>
 <header class="topbar"><div class="brand"><div class="logo-slot">LOGO</div><div><strong>Parametrix</strong><span>Параметрический конструктор</span></div></div><div class="top-actions"><button id="newProject">Новый</button><button id="saveProject">Сохранить</button><button id="loadProject">Открыть</button><input id="fileInput" type="file" accept="application/json" hidden></div></header>
@@ -24,5 +24,5 @@
 </main>
 <section class="spec panel"><div class="spec-head"><div><div class="panel-title">Спецификация</div><small id="ruleVersion"></small></div><button id="exportCsv">Экспорт CSV</button></div><div class="table-wrap"><table><thead><tr><th>Деталь</th><th>Кол.</th><th>Длина</th><th>Ширина</th><th>Толщина</th><th>Материал</th><th>Кромка</th><th>Правила</th></tr></thead><tbody id="parts"></tbody></table></div></section>
 <footer>Parametrix MVP · локальная обработка · <span id="projectVersion"></span></footer>
-<script type="importmap">{"imports":{"three":"/vendor/three.module.js"}}</script><script type="module" src="/app.js"></script>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script><script type="module" src="./app.js"></script>
 </body></html>
