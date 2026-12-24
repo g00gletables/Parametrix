@@ -1,9 +1,9 @@
-import {createHeaderNotices} from '/src/header-notices.js';
-import { DEFAULT_PROJECT, PRODUCT_TEMPLATES, BACK_PANELS, getTemplate, calculate, exportCsv, pluralRu } from '/src/engine.js';
-import { canCalculate } from '/src/license.js';
-import { VIEW_PRESETS, buildScene, cameraPosition } from '/src/viewer.js';
-import { edgesOf } from '/src/contour.js';
-import { createContourEditor } from '/contourEditor.js';
+import {createHeaderNotices} from './src/header-notices.js';
+import { DEFAULT_PROJECT, PRODUCT_TEMPLATES, BACK_PANELS, getTemplate, calculate, exportCsv, pluralRu } from './src/engine.js';
+import { canCalculate } from './src/license.js';
+import { VIEW_PRESETS, buildScene, cameraPosition } from './src/viewer.js';
+import { edgesOf } from './src/contour.js';
+import { createContourEditor } from './contourEditor.js';
 
 // Приложение работает на «чертёжной доске»: изделие всегда задаётся контуром.
 // Пустой контур — стартовое состояние: сначала чертим, потом считаем.
@@ -953,7 +953,7 @@ function fail3D(label, error, reason) {
 function ensure3D(){
   if (threeState==='ready'||threeState==='loading') return;
   threeState='loading';
-  import('/vendor/three.module.js').then(module=>{
+  import('./vendor/three.module.js').then(module=>{
     try{
       THREE=module;
       scene=new THREE.Scene();

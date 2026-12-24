@@ -1,7 +1,7 @@
-import {shelfItems} from '/src/shelf-items.js';
-import {verticalFootprint} from '/src/edge-exposure.js';
-import {pointInShape} from '/src/shelf-compartments.js';
-import {frontAnchors,magnetFront,resolveFronts} from '/src/front-anchors.js';
+import {shelfItems} from './src/shelf-items.js';
+import {verticalFootprint} from './src/edge-exposure.js';
+import {pointInShape} from './src/shelf-compartments.js';
+import {frontAnchors,magnetFront,resolveFronts} from './src/front-anchors.js';
 // 2D-редактор контура (этап 2): сетка, полилиния, правка вершин, солвер размеров,
 // радиусы вершин и пары «как один». Модуль только про взаимодействие: вся геометрия
 // и правила — в src/contour-editor.js, расчёт — в src/contour-engine.js.
@@ -13,8 +13,8 @@ import {
   placeShelfZone, shelfSpans, removeShelfZone, edgeRoleOf, PRESETS, presetRoles,
   DOOR_MIN, DOOR_DEFAULT, placeDoor, resizeDoor, moveDoor, removeDoor, setDoorHinge, doorsOnEdge,
   placePartition, movePartition, partitionGapRanges, partitionFacesOnEdge, removePartition
-} from '/src/contour-editor.js';
-import { edgesOf, arcPoints, norm, sub, dot } from '/src/contour.js';
+} from './src/contour-editor.js';
+import { edgesOf, arcPoints, norm, sub, dot } from './src/contour.js';
 
 const VB_W = 1000, VB_H = 700;          // внутреннее разрешение чертежа
 const MARGIN = 90;                       // поле вокруг контура, мм
